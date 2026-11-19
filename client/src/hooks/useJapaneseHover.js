@@ -1,7 +1,8 @@
 // src/hooks/useJapaneseHover.js
 // Hover-to-define for book text rendered inside an <iframe> (like Reader.jsx's srcDoc iframe).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { initDictionary, lookupAround } from "../lib/dictionary";
+import { initDictionary, lookupAround, rankByContext } from "../lib/dictionary";
+import { sentenceAround } from "../../../shared/senseRanking.js";
 
 const seg = new Intl.Segmenter("ja", { granularity: "word" });   // tokenization
 const BLOCK = "p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dd,dt";
@@ -177,6 +178,10 @@ export function useJapaneseHover(iframeRef, { dwellMs = 250, hotkey = "AltLeft" 
       if (merged) highlight(doc, merged);                          // highlight the whole matched word, e.g. 食べました
       const f = iframe.getBoundingClientRect(), r = (merged || t.range).getBoundingClientRect();
       setPopup({ info: res.info, text: res.text, rect: { left: f.left + r.left, top: f.top + r.top, bottom: f.top + r.bottom } });  // iframe -> page coords
+      // Show the frequency order right away, then reorder the meanings by the sentence once the server has scored them
+      const sentence = sentenceAround(t.segs.map(p => p.segment).join(""), t.segs[res.i].index);
+      const ranked = await rankByContext(res.info, sentence);
+      if (ranked && last === t) setPopup(p => p && p.info === res.info ? { ...p, info: ranked } : p);
     };
 
     const onMove = e => {

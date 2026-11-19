@@ -13,3 +13,6 @@ node_modules
 
 # Frequency lists (Yomitan .zip files) for npm run dictionary to add
 /dictionaries/
+
+# The sense-ranking embedding model, downloaded on first use
+/models/

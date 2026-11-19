@@ -10,12 +10,15 @@
     "test": "node --test src/*.test.js ../shared/*.test.js",
     "backfill:fsrs": "node scripts/backfillFsrs.js",
     "seed:demo": "node scripts/seedDemo.js",
-    "dictionary": "node scripts/import-jmdict.js"
+    "dictionary": "node scripts/import-jmdict.js",
+    "eval:senses": "node scripts/evalSenses.js",
+    "label:senses": "node scripts/labelSenses.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@prisma/adapter-better-sqlite3": "^7.10.0",
     "@prisma/client": "^7.10.0",
     "better-sqlite3": "^12.11.1",
