@@ -1,0 +1,29 @@
+"""End to end on a few simulated learners: train briefly, then evaluate."""
+
+import numpy as np
+import torch
+
+from yomu_ml import personal, synthetic
+from yomu_ml.data import card_tensors, concat_cards
+from yomu_ml.evaluate import evaluate_learner, summarize
+from yomu_ml.model import RecallModel
+from yomu_ml.train import learn_prior, train_population
+
+
+def test_train_then_evaluate():
+    torch.manual_seed(0)
+    learners = synthetic.simulate(5, seed=3, days=60)
+    cards = concat_cards([card_tensors(l.reviews, l.words, 32) for l in learners[:3]])
+    model = RecallModel(8)
+    loss = train_population(model, cards, cards, epochs=2, batch_size=256, lr=1e-2, device='cpu')
+    assert np.isfinite(loss)
+
+    mean, sd = learn_prior(model, learners[:3])
+    assert len(mean) == len(sd) == len(personal.SETTINGS)
+
+    prior = personal.prior(mean, sd)
+    results = [evaluate_learner(model, prior, l, checkpoints=(50, 200), window=200) for l in learners[3:]]
+    summary = summarize(results, np.random.default_rng(0))
+    for n in (50, 200):
+        for scores in summary[n]['models'].values():
+            assert 0 < scores['log_loss'] < 1

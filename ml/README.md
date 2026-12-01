@@ -1,0 +1,39 @@
+# Personalized recall model
+
+Research code for replacing Yomu's fixed FSRS-6 schedule with a recall model that adapts to each learner. It trains a population model on public review data, adapts a few personal settings per learner with Bayesian updates, and compares the result with FSRS-6 on held-out learners. The app doesn't use any of this yet.
+
+## The model
+
+- **Population model** (`yomu_ml/model.py`). A GRU reads one card's reviews in order: the days since the last review, the grade, the answer time, and the word's frequency rank, length and kanji count. After each review it outputs the card's memory stability S, in days. Recall *t* days later uses FSRS's forgetting curve, `p = (1 + factor·t/S)^-decay`, so scheduling stays a closed-form solve for the day recall hits the target. The difference from FSRS is that how S changes is learned from data, not set by fixed formulas.
+- **Personal settings** (`yomu_ml/personal.py`). Each learner shifts log S by `u · [1, frequency, length, kanji]`. The four settings are how fast this learner forgets overall, and how much rare, long or kanji-heavy words cost them beyond what the population model expects. The settings are a Gaussian belief. It starts at a prior learned from training learners by empirical Bayes. Each review then updates it with a Laplace (extended Kalman filter) step, so the settings move a fair amount early on and less as the evidence builds up.
+- **Baselines** (`yomu_ml/fsrs.py`). FSRS-6 with default parameters is what the app does today. A test checks it against `shared/srs.js` to 1e-9. The second baseline is FSRS-6 refit by gradient descent to each learner's earlier reviews, pulled toward the defaults the way Anki's optimizer is.
+
+## Evaluation
+
+`python -m yomu_ml.evaluate` uses a checkpoint protocol. For each test learner and each N of 50, 200 and 1,000 reviews, every model may learn from the first N reviews. It is then scored on the next 500 with its settings frozen. The output is log loss (the main score), RMSE (bins) as the FSRS benchmark defines it, and AUC. It also shows the personalized model's log-loss difference against each other model, with a 95% bootstrap interval across learners and the share of learners it does better for. Learners, not reviews, are split into train, validation and test, so the population model never sees a test learner.
+
+The evaluation drops same-day repeat reviews of a card, as the FSRS benchmark's main table does. The models predict recall across days.
+
+## Data
+
+- `synthetic:N`: simulated learners, each with hidden settings (how fast they forget, how much kanji costs them), who review on the app's FSRS schedule. It checks that the machinery can find a pattern that is really there. It says nothing about real learners.
+- `anki:DIR`: a local copy of [anki-revlogs-10k](https://huggingface.co/datasets/open-spaced-repetition/anki-revlogs-10k), about 10,000 Anki users and 727 million reviews. The dataset is gated: log in to Hugging Face, accept its conditions, then download it, for example with `huggingface-cli download open-spaced-repetition/anki-revlogs-10k --repo-type dataset --local-dir data/anki-revlogs-10k`. Its license allows research use but not redistribution, so `data/` isn't in git. It has no word text, so on Anki data only the overall forgetting setting is learned. The word settings keep their default prior until a learner's Yomu reviews inform them.
+
+## Running it
+
+You need Python 3.11+ and the packages in `requirements.txt`. PyTorch uses the GPU if there is one.
+
+```
+cd ml
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt   # .venv/bin/python on macOS/Linux
+
+.venv/Scripts/python -m pytest                             # tests, about 30 s
+.venv/Scripts/python -m yomu_ml.train --data synthetic:100 --out runs/synthetic/model.pt
+.venv/Scripts/python -m yomu_ml.evaluate --model runs/synthetic/model.pt
+
+.venv/Scripts/python -m yomu_ml.train --data anki:data/anki-revlogs-10k --max-users 500 --out runs/anki/model.pt
+.venv/Scripts/python -m yomu_ml.evaluate --model runs/anki/model.pt
+```
+
+`evaluate` reuses the data source, user limit and seed saved with the model, so it scores exactly the test learners that training held out. It writes the results to `evaluation.json` next to the model.

@@ -30,13 +30,14 @@ Japanese Reading & Flashcard Suite
 
 ## Checks
 
-Run `npm test`, `npm run lint`, and `npm run build` from `client/` to check the frontend, and `npm test` from `server/` to check the backend and the spaced-repetition code in `shared/`.
+Run `npm test`, `npm run lint`, and `npm run build` from `client/` to check the frontend, and `npm test` from `server/` to check the backend and the spaced-repetition code in `shared/`. The recall model in `ml/` has its own tests; see [ml/README.md](ml/README.md).
 
 ## Stack
 
 - `client/` — React + Vite frontend
 - `server/` — Node.js + Express API, Prisma ORM, SQLite
 - `shared/` — code used by both, currently the spaced-repetition scheduler (`srs.js`)
+- `ml/` — Python research code for a personalized recall model, trained on public review data and evaluated against FSRS-6 (see [ml/README.md](ml/README.md))
 
 ## Getting started
 
