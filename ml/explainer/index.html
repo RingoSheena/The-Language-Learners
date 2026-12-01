@@ -1,0 +1,967 @@
+<title>Yomu Memory Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (about 68ch) with figures that widen past it; a fixed table of contents on wide screens. */
+:root {
+  --paper: #f6f7f9;
+  --surface: #fcfcfb;
+  --ink: #14161c;
+  --ink-2: #4b4f5c;
+  --muted: #858996;
+  --rule: #dfe2e8;
+  --axis: #c3c6cf;
+  --accent: #2d3f8f;       /* ai-zome indigo */
+  --accent-soft: #e6e9f5;
+  --stamp: #c8452f;        /* hanko vermilion, used once per figure at most */
+  --good: #0a7d36;
+  --bad: #b3261e;
+  --s1: #2a78d6;  /* FSRS default */
+  --s2: #eb6834;  /* FSRS refit */
+  --s3: #1baf7a;  /* FSRS + live settings */
+  --s4: #eda100;  /* neural network + live settings */
+  --s5: #e87ba4;  /* oracle */
+  --display: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #101218; --surface: #171a21; --ink: #eceef3; --ink-2: #b9bdc9; --muted: #8a8f9c;
+    --rule: #2a2e38; --axis: #3a3f4b; --accent: #9aa8f0; --accent-soft: #232a45; --stamp: #f07a5f;
+    --good: #3fbf6a; --bad: #f07067;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #101218; --surface: #171a21; --ink: #eceef3; --ink-2: #b9bdc9; --muted: #8a8f9c;
+  --rule: #2a2e38; --axis: #3a3f4b; --accent: #9aa8f0; --accent-soft: #232a45; --stamp: #f07a5f;
+  --good: #3fbf6a; --bad: #f07067;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.0625rem/1.65 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 4rem;
+}
+main { max-width: 46rem; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.2; color: var(--ink); }
+h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); font-weight: 800; margin: 0 0 1rem; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.6rem, 4vw, 2.1rem); font-weight: 800; margin: 0 0 0.75rem; }
+h3 { font-size: 1.25rem; font-weight: 600; margin: 2rem 0 0.5rem; }
+p { margin: 0 0 1rem; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+.eyebrow { font: 500 0.75rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin-bottom: 0.75rem; display: block; }
+.lede { font-size: 1.2rem; color: var(--ink-2); }
+code, .num { font-family: var(--mono); font-size: 0.92em; }
+
+header.hero { max-width: 46rem; margin: 0 auto; padding-block: 4rem 2.5rem; }
+.hero .kanji { font-family: var(--display); font-size: 1rem; color: var(--stamp); letter-spacing: 0.3em; display: block; margin-bottom: 1.5rem; }
+
+section { padding-block: 3rem 1rem; border-top: 1px solid var(--rule); }
+section > .eyebrow { margin-top: 0.25rem; }
+
+/* Figures */
+figure { margin: 1.5rem 0 2rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 1.25rem 1.25rem 1rem; }
+figure .fig-title { font: 600 1rem/1.35 var(--body); margin: 0 0 0.25rem; }
+figure .fig-sub { font-size: 0.875rem; color: var(--ink-2); margin: 0 0 1rem; }
+figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 0.75rem; line-height: 1.5; }
+.chart { width: 100%; overflow-x: auto; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: var(--body); fill: var(--ink-2); font-size: 12px; }
+svg .tick text { fill: var(--muted); font-family: var(--mono); font-size: 11px; }
+svg .grid line { stroke: var(--rule); stroke-width: 1; }
+svg .axis-line { stroke: var(--axis); stroke-width: 1; }
+svg .label-strong { fill: var(--ink); font-weight: 600; }
+svg .hit { fill: transparent; cursor: default; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; font-size: 0.85rem; color: var(--ink-2); margin: 0 0 0.75rem; }
+.legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.legend i.dot { width: 10px; height: 10px; border-radius: 50%; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 1rem; }
+.controls label { font-size: 0.875rem; color: var(--ink-2); }
+button, .seg button {
+  font: 500 0.875rem/1 var(--body); color: var(--ink); background: var(--paper);
+  border: 1px solid var(--axis); border-radius: 6px; padding: 0.55rem 0.8rem; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+input[type="range"] { width: min(100%, 18rem); accent-color: var(--accent); }
+.readout { font-family: var(--mono); font-size: 0.9rem; color: var(--ink); }
+
+/* Callouts that mark the right / wrong cases */
+.verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.75rem; margin: 1.25rem 0 1.5rem; }
+.verdict { border: 1px solid var(--rule); border-radius: 8px; padding: 0.85rem 1rem; background: var(--surface); min-width: 0; }
+.verdict b { display: flex; align-items: center; gap: 0.45rem; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.35rem; }
+.verdict.right b { color: var(--good); }
+.verdict.wrong b { color: var(--bad); }
+.verdict p { font-size: 0.95rem; margin: 0; color: var(--ink-2); }
+.verdict svg { width: 14px; height: 14px; flex: none; }
+
+.keyline { font-family: var(--display); font-size: 1.35rem; line-height: 1.4; border-left: 3px solid var(--stamp); padding-left: 1rem; margin: 1.5rem 0; color: var(--ink); }
+
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.table-wrap { overflow-x: auto; margin: 1rem 0 1.5rem; }
+th, td { text-align: right; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--ink-2); font-size: 0.8rem; }
+td.best { font-weight: 600; color: var(--ink); background: var(--accent-soft); }
+
+.glossary dt { font-weight: 600; margin-top: 0.75rem; }
+.glossary dd { margin: 0.15rem 0 0; color: var(--ink-2); }
+
+/* Card timeline demo */
+.timeline { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.75rem 0; min-height: 2.2rem; }
+.timeline .step { font: 500 0.8rem/1 var(--mono); border-radius: 999px; padding: 0.45rem 0.7rem; border: 1px solid var(--rule); background: var(--paper); }
+.timeline .step.fail { border-color: var(--bad); color: var(--bad); }
+
+#tip { position: fixed; pointer-events: none; z-index: 20; background: var(--ink); color: var(--paper); font-size: 0.8rem; line-height: 1.4; padding: 0.45rem 0.6rem; border-radius: 6px; max-width: 16rem; opacity: 0; transition: opacity 80ms; }
+#tip.on { opacity: 1; }
+
+nav.toc { display: none; }
+@media (min-width: 1180px) {
+  nav.toc { display: block; position: fixed; top: calc(5rem + env(safe-area-inset-top, 0px)); left: max(16px, calc(50% - 46rem / 2 - 15rem)); width: 12rem; font-size: 0.85rem; }
+  nav.toc a { display: block; color: var(--muted); text-decoration: none; padding: 0.3rem 0 0.3rem 0.75rem; border-left: 2px solid var(--rule); }
+  nav.toc a:hover { color: var(--ink); border-left-color: var(--accent); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<nav class="toc" aria-label="Contents">
+  <a href="#forgetting">1. Forgetting</a>
+  <a href="#spacing">2. Spacing reviews</a>
+  <a href="#people">3. People differ</a>
+  <a href="#scoring">4. Scoring a guess</a>
+  <a href="#refit">5. Refitting FSRS</a>
+  <a href="#neural">6. A neural network</a>
+  <a href="#live">7. Live personal settings</a>
+  <a href="#drift">8. Letting settings drift</a>
+  <a href="#results">9. Results</a>
+  <a href="#who">10. Who it helps</a>
+  <a href="#workload">11. Reviews saved</a>
+  <a href="#words">12. Hard words</a>
+  <a href="#limits">13. Limits</a>
+</nav>
+
+<header class="hero">
+  <span class="kanji">読む · 覚える · 忘れる</span>
+  <span class="eyebrow">Yomu capstone · how the flashcard scheduler works</span>
+  <h1>When should you see a word again?</h1>
+  <p class="lede">Yomu shows each saved word again just before you'd forget it. This page explains how it decides when that is. It covers the algorithm Yomu uses today, three ways we tried to improve it, what we measured on 100 real Anki learners and on one learner's own Japanese collection, and where each method helps and where it fails.</p>
+  <p>No background in machine learning is assumed. Each idea is introduced before it's used, and the glossary at the end collects them.</p>
+</header>
+
+<main>
+
+<section id="forgetting">
+  <span class="eyebrow">1 · The forgetting curve</span>
+  <h2>Memories fade at a predictable rate</h2>
+  <p>Right after you learn a word, you're almost certain to remember it. A day later you're a little less likely to, and a month later much less. Plotted against time, the chance of remembering follows a curve that drops fast at first and then levels off. Psychologists call it the <strong>forgetting curve</strong>.</p>
+  <p>Some memories fade slower than others. One number captures how slowly: <strong>stability</strong>, the number of days until your chance of remembering falls to 90%. A word with stability 10 is 90% likely to be remembered after 10 days. Drag the slider to see how stability stretches the curve.</p>
+  <figure>
+    <p class="fig-title">Chance of remembering a word, by days since you last saw it</p>
+    <p class="fig-sub">The dashed line is 90%. Where the curve crosses it is the word's stability.</p>
+    <div class="controls">
+      <label for="stab">Stability</label>
+      <input type="range" id="stab" min="0" max="100" value="42">
+      <span class="readout" id="stab-out"></span>
+    </div>
+    <div class="chart" id="c-curve"></div>
+    <figcaption>The curve is FSRS-6's: recall = (1 + f·t/S)<sup>−0.154</sup>, where t is days since the last review and S is stability.</figcaption>
+  </figure>
+</section>
+
+<section id="spacing">
+  <span class="eyebrow">2 · Spaced repetition</span>
+  <h2>Each review makes the memory last longer</h2>
+  <p>Flashcard apps use the curve in two ways. They schedule each card for the day its chance of being remembered drops to a target, usually 90%. And every review changes the card's stability. Remembering it raises stability a lot, especially if you remembered it late. Forgetting it drops stability, and the card comes back tomorrow. So the gaps between reviews grow: a day, a few days, a couple of weeks, months. That is <strong>spaced repetition</strong>.</p>
+  <p>Yomu uses an algorithm called <strong>FSRS-6</strong> (Free Spaced Repetition Scheduler) to do this. It tracks two numbers per card, stability and difficulty, and updates them with fixed formulas after every review. Try it: grade a new card and watch the next gap change.</p>
+  <figure>
+    <p class="fig-title">One card under FSRS-6, review by review</p>
+    <p class="fig-sub">Each chip is a review: the day it happened and how many days until the next one.</p>
+    <div class="controls">
+      <button type="button" id="btn-pass">I remembered it</button>
+      <button type="button" id="btn-fail">I forgot it</button>
+      <button type="button" id="btn-reset">Start over</button>
+    </div>
+    <div class="timeline" id="timeline" aria-live="polite"></div>
+    <p class="readout" id="timeline-state"></p>
+    <figcaption>The same formulas as Yomu's <code>shared/srs.js</code>, with its default settings and a 90% target. Each review is assumed to happen on the day it's due.</figcaption>
+  </figure>
+  <p>FSRS's formulas contain 21 numbers, its <strong>parameters</strong>, that control how fast stability grows and shrinks. Their default values were fit to millions of reviews. Every Yomu learner gets those same 21 numbers.</p>
+</section>
+
+<section id="people">
+  <span class="eyebrow">3 · The catch</span>
+  <h2>People don't forget at the same rate</h2>
+  <p>FSRS adapts to each <em>card</em>: a card you keep forgetting comes back sooner. It doesn't adapt to each <em>person</em>. If you forget faster than the people its defaults came from, every one of your cards is scheduled a bit too late, and you pass fewer than 90% of reviews. If you remember better, your cards come back too early and you do reviews you didn't need.</p>
+  <p>How different are people? The <a href="https://huggingface.co/datasets/open-spaced-repetition/anki-revlogs-10k">anki-revlogs-10k</a> dataset has the full review history of 10,000 Anki users. We used 500 of them: 350 to train models, 50 to tune them, and 100 held out for testing, never seen during training. The chart shows how often each of those 100 test learners passed a review over their first 2,000 reviews.</p>
+  <figure>
+    <p class="fig-title">Share of reviews passed, per learner</p>
+    <p class="fig-sub" id="spread-sub"></p>
+    <div class="chart" id="c-spread"></div>
+    <figcaption>Each bar counts learners whose pass rate falls in that 5-point range. Anki schedules for 90% by default, so a learner far from 90% is one the schedule doesn't fit, though some also changed Anki's target or grade differently.</figcaption>
+  </figure>
+  <p>That spread is the problem this project works on: one schedule fits the middle and misfits everyone else.</p>
+</section>
+
+<section id="scoring">
+  <span class="eyebrow">4 · How we score a scheduler</span>
+  <h2>A good scheduler makes honest predictions</h2>
+  <p>Every scheduler works by predicting your chance of remembering each card on its review day. If the predictions are right, scheduling for 90% really gives you 90%. So we score schedulers by how good their predictions are on reviews they haven't seen.</p>
+  <h3>Log loss: how surprised the prediction was</h3>
+  <p>The main score is <strong>log loss</strong>. For each review, it asks how much probability the model gave to what actually happened. Predicting 90% for a review you pass costs a little (0.11). Predicting 90% for one you fail costs a lot (2.30). Predicting 50% always costs 0.69. Lower is better, and the score rewards being both confident and right. Differences look small: 0.38 against 0.35 is a meaningful gap across thousands of reviews.</p>
+  <h3>Calibration: does 80% mean 80%?</h3>
+  <p>A second check is <strong>calibration</strong>: when a model says "80% likely", does that happen 80% of the time? Pooled over everyone, default FSRS looks fine: its predictions near 94% pass about 94% of the time. That's misleading, though, because learners who forget faster and learners who remember longer cancel each other out. The test that matters is per learner. For each held-out learner, compare the model's average predicted chance with how often they actually passed. A dot on the diagonal is a learner the model has right.</p>
+  <figure>
+    <p class="fig-title">Each learner: predicted chance of passing vs. how often they actually passed</p>
+    <p class="fig-sub" id="calib-sub"></p>
+    <div class="legend" id="calib-legend"></div>
+    <div class="chart" id="c-calib"></div>
+    <figcaption>The 98 test learners with at least 1,500 reviews, scored on their next 500 reviews after their first 1,000. "FSRS + live personal settings" is the method this project recommends (section 7).</figcaption>
+  </figure>
+  <p>Default FSRS's dots fan out from the diagonal. Below it are learners who forget faster than it thinks; above it, learners it underrates. With live personal settings nearly every dot sits on the line.</p>
+</section>
+
+<section id="refit">
+  <span class="eyebrow">5 · Method A</span>
+  <h2>Refit FSRS to each learner</h2>
+  <p>The obvious fix is the one Anki offers: re-estimate FSRS's 21 parameters from <em>your</em> review history, so the formulas match how you forget. This is called <strong>fitting</strong> or <strong>optimizing</strong>. It means trying parameter values until the predictions on your past reviews are as accurate as they can be.</p>
+  <div class="verdicts">
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>With a long history it learns the learner well. After 1,000 reviews it beats the defaults (log loss <span class="num" data-ll="1000|fsrs-refit"></span> vs <span class="num" data-ll="1000|fsrs-default"></span>).</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>21 numbers from 50 reviews is too many to pin down. It fits noise, and predictions get worse than the defaults (<span class="num" data-ll="50|fsrs-refit"></span> vs <span class="num" data-ll="50|fsrs-default"></span>). It also can't follow a learner who changes, since it treats all of their history as equally current.</p></div>
+  </div>
+</section>
+
+<section id="neural">
+  <span class="eyebrow">6 · Method B</span>
+  <h2>Let a neural network learn the formulas</h2>
+  <p>FSRS's update formulas were designed by hand. A <strong>neural network</strong> can learn them from data instead. We used a small kind called a <strong>GRU</strong> (gated recurrent unit), which reads a card's reviews in order and keeps a running summary of them, much as you'd keep a mental tally. After each review it outputs the card's stability. Unlike FSRS, it can also use how long you took to answer, which FSRS ignores.</p>
+  <p>It was trained on 14.7 million reviews from the 350 training learners. To see which parts mattered, we also trained two cut-down versions. This kind of test is called an <strong>ablation</strong>: remove one piece and see how much worse it gets.</p>
+  <figure>
+    <p class="fig-title">Validation log loss of the neural model and its ablations</p>
+    <p class="fig-sub">On the 50 tuning learners. Lower is better; the axis starts near the values to show the gaps.</p>
+    <div class="chart" id="c-ablation"></div>
+    <figcaption>"Logistic regression" replaces the network with a simple weighted sum of review counts, the last grade and interval, and answer time, similar to Duolingo's half-life regression.</figcaption>
+  </figure>
+  <div class="verdicts">
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>The network beats the simpler model, and answer times help: removing them makes it worse.</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>It learns the <em>average</em> learner, exactly like FSRS's defaults. On held-out learners it's about as good as default FSRS (<span class="num" data-ll="1000|population"></span> vs <span class="num" data-ll="1000|fsrs-default"></span> after 1,000 reviews), so on its own it doesn't fix the problem in section 3.</p></div>
+  </div>
+</section>
+
+<section id="live">
+  <span class="eyebrow">7 · Method C</span>
+  <h2>Give each learner a few personal settings, updated after every review</h2>
+  <p>Instead of refitting 21 numbers, give each learner a handful of personal settings on top of a shared model. The main one is how fast this learner forgets compared with the model's average. It multiplies every card's stability. For Japanese words there are also settings for how much rare, long and kanji-heavy words cost this learner.</p>
+  <p>The settings are learned with <strong>Bayesian updating</strong>. The idea is to keep a best guess together with how sure you are of it:</p>
+  <ul>
+    <li><strong>Start from what's typical.</strong> A new learner begins at the average, with wide uncertainty. This starting belief is the <strong>prior</strong>, and its width is learned from how much the 350 training learners differ.</li>
+    <li><strong>Nudge after every review.</strong> A pass when the model expected a fail pushes the guess toward "remembers longer", and the reverse pushes it the other way. The size of the nudge depends on how surprising the result was and how unsure the guess still is.</li>
+    <li><strong>Become sure gradually.</strong> Each review makes the guess more certain, so later reviews move it less. A few bad days barely change a guess built on hundreds of reviews.</li>
+  </ul>
+  <p>The update rule is an extended Kalman filter step, the same mathematics used to track a moving object from noisy measurements. Here the "object" is how fast you forget. We tried it on top of both the neural network and plain FSRS.</p>
+  <div class="verdicts">
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>It needs very little data: one main number instead of 21, starting from a sensible guess. After only 50 reviews it already beats both FSRS variants (<span class="num" data-ll="50|fsrs-default (live)"></span> vs <span class="num" data-ll="50|fsrs-default"></span> default and <span class="num" data-ll="50|fsrs-refit"></span> refit).</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>One overall setting can't fix a model that's wrong about <em>which</em> cards are hard, only about how fast this person forgets overall. And in its first version it went badly wrong for learners who changed over time, which the next section fixes.</p></div>
+  </div>
+</section>
+
+<section id="drift">
+  <span class="eyebrow">8 · The tweak that mattered most</span>
+  <h2>Letting the settings drift</h2>
+  <p>The first version treated a learner's forgetting speed as fixed forever. After 1,000 reviews it was very sure of its guess, and that was the problem. People change: they get better at studying, switch decks, take breaks. Here is one real test learner.</p>
+  <figure>
+    <p class="fig-title">One learner who improved: their pass rate, and what the setting believed</p>
+    <p class="fig-sub" id="change-sub"></p>
+    <div class="legend" id="change-legend"></div>
+    <div class="chart" id="c-change-pass"></div>
+    <div class="chart" id="c-change-setting"></div>
+    <figcaption>Top: share of the last 100 reviews passed. Bottom: the learner's forgetting setting (0 = average; −2 forgets about 7× faster; +1 remembers about 2.7× longer), on top of default FSRS, updated after every review.</figcaption>
+  </figure>
+  <p>Without drift, the early failures were never forgotten: after 1,500 reviews the setting still described a struggling beginner. The fix is to let the setting <strong>drift</strong>. Before each review the model becomes slightly less sure of it, so old reviews gradually count for less than recent ones. In Kalman-filter terms this is <strong>process noise</strong>.</p>
+  <p>How much drift? Too little and the setting can't keep up; too much and it chases every lucky or unlucky day. We didn't guess. We tried eight amounts on the 50 tuning learners and kept the one that best predicted each next review.</p>
+  <figure>
+    <p class="fig-title">How well each amount of drift predicts the next review</p>
+    <p class="fig-sub">Tuning learners, first 2,000 reviews each. Lower is better.</p>
+    <div class="chart" id="c-drift"></div>
+    <figcaption>Drift is the variance added to the setting before each review. The chosen value, 0.03, means after about 33 reviews without evidence the setting is one unit less certain.</figcaption>
+  </figure>
+</section>
+
+<section id="results">
+  <span class="eyebrow">9 · Results</span>
+  <h2>Prediction error on 100 learners the models never saw</h2>
+  <p>For each test learner, every method learned from their first 50, 200 or 1,000 reviews and was then scored on the next 500. "Live" methods keep updating their settings during those 500 reviews, as they would in the app.</p>
+  <figure>
+    <p class="fig-title">Log loss after a learner's first N reviews</p>
+    <p class="fig-sub">Lower is better. Review-weighted average over the test learners.</p>
+    <div class="legend" id="results-legend"></div>
+    <div class="chart" id="c-results"></div>
+  </figure>
+  <div class="table-wrap"><table id="results-table"></table></div>
+  <p class="keyline" id="results-keyline"></p>
+  <p>Two findings stand out. Live personal settings are the big win, at every amount of history. And once both have them, the neural network is no better than plain FSRS (the two live lines nearly touch). At this data size, the improvement comes from adapting to the person, not from a fancier model of memory.</p>
+</section>
+
+<section id="who">
+  <span class="eyebrow">10 · Who it helps</span>
+  <h2>It helps most where the default fits worst</h2>
+  <p>An average hides who gains and who loses. Each dot is one test learner. Below the line, live settings predicted that learner's next 500 reviews better than Anki-style refitting did; above it, worse.</p>
+  <figure>
+    <p class="fig-title">Change in log loss, live settings minus refit FSRS, per learner</p>
+    <p class="fig-sub" id="who-sub"></p>
+    <div class="controls"><span class="seg" role="group" aria-label="History length" id="who-seg"></span></div>
+    <div class="chart" id="c-who"></div>
+    <figcaption>x: the learner's pass rate over the reviews the methods learned from. Values are clipped to ±0.4 so outliers stay on the chart; the tooltip shows the true value.</figcaption>
+  </figure>
+  <div class="verdicts">
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>After 200 reviews, live settings beat refitting for 78 of 100 learners. The gain is biggest for learners far from 90%, people who fail a lot or almost never fail: an average change of −0.087, against −0.049 for learners near 90%.</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>After 1,000 reviews the lead narrows to 67 of 98 learners. With a long, steady history, a fully refit FSRS can reshape the whole forgetting curve, while live settings can only shift it, and for about a third of learners that wins.</p></div>
+  </div>
+</section>
+
+<section id="workload">
+  <span class="eyebrow">11 · Reviews saved, and reviews spent</span>
+  <h2>Better predictions don't always mean fewer reviews</h2>
+  <p>Review logs can't tell us how many reviews a different schedule would have needed: each Anki learner was only ever scheduled one way. So we simulated learners whose true forgetting speed we set ourselves, covering the range real learners span. Each scheduler ran each simulated learner for 180 days at 10 new words a day, aiming for 90% recall. Then we counted reviews and how many of the 1,800 words the learner could still recall on day 180.</p>
+  <p>The <strong>oracle</strong> is a scheduler that's told the learner's true forgetting speed: the best any method could do.</p>
+  <figure>
+    <p class="fig-title">Reviews done and words known after 180 days</p>
+    <p class="fig-sub">Pick a kind of learner.</p>
+    <div class="controls"><span class="seg" role="group" aria-label="Learner" id="wl-seg"></span></div>
+    <p id="wl-summary"></p>
+    <div class="legend" id="wl-legend"></div>
+    <div class="chart" id="c-wl-reviews"></div>
+    <div class="chart" id="c-wl-known"></div>
+    <figcaption id="wl-cap"></figcaption>
+  </figure>
+  <div class="table-wrap"><table id="wl-table"></table></div>
+  <div class="verdicts">
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Saves reviews</b><p>For learners who remember better than average, default FSRS brings cards back too early: they pass 93–96% of reviews when they asked for 90%. Live settings stretch the gaps and cut reviews by about 30–45%, landing close to the oracle. The learner knows a few percent fewer words on day 180, because 90% is what they asked for; default FSRS was over-delivering at the cost of their time.</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Costs reviews</b><p>For learners who forget faster, default FSRS looks cheap only because it lets them forget: they pass as few as 73% of reviews. Live settings shorten the gaps, so these learners do <em>more</em> reviews, about twice as many for the fastest, and in return know about 85 more words. For the average learner there's nothing to fix, and the settings' reaction to lucky and unlucky days costs a few words.</p></div>
+  </div>
+  <p>So "how many reviews does it save" has two answers. For fast forgetters it saves none; it spends more reviews to deliver the retention you asked for. For slow forgetters it saves real time. Either way, the schedule ends up closer to the 90% target, which is the scheduler's job. A learner who wants to know more words, and has the time, can raise the target.</p>
+  <h3>Why refitting looks as good here</h3>
+  <p>In this simulation, refit FSRS does about as well as live settings, unlike on real learners (section 9). That's expected: these simulated learners forget exactly the way FSRS's formulas assume, at a steady rate, with only the "improves halfway" learner changing once. That is the ideal case for refitting. Real learners are messier: they change gradually, break habits, and grade inconsistently, and that's where refitting's predictions fell apart. The real-data results are the stronger evidence; the simulation's job here is to turn better predictions into review counts.</p>
+</section>
+
+<section id="words">
+  <span class="eyebrow">12 · Japanese words and answer times</span>
+  <h2>Guessing how hard a new word will be</h2>
+  <p>The Anki dataset has no card text, so it can't tell us anything about Japanese words. For that we used one learner's own Anki collection: 226,000 reviews of 19,572 Japanese words over 4.5 years.</p>
+  <h3>Slow answers predict forgetting</h3>
+  <p>When you pass a card but take a long time, that hesitation means something. FSRS ignores it.</p>
+  <figure>
+    <p class="fig-title">How often a card is failed at its next review, by how long the last (passed) answer took</p>
+    <p class="fig-sub">Reviews split into five equal-sized groups from fastest to slowest.</p>
+    <div class="chart" id="c-time"></div>
+    <figcaption>Passed reviews of cards that had been seen 1 to 6 times before, about 92,000 in all.</figcaption>
+  </figure>
+  <h3>Reading difficulty from the word itself</h3>
+  <p>A brand-new card has no reviews yet. Can the word's text say how hard it will be? We trained a small model on the words this learner started earlier and tested it on the 3,914 words they started last. It sees each word's frequency rank, length, kanji count, and its <strong>embedding</strong>: a list of 384 numbers from the multilingual language model Yomu already uses to rank dictionary meanings, which places words with similar meaning near each other. It predicts both how fast the word is forgotten and how long answers take, since answer time is a richer difficulty signal than pass/fail.</p>
+  <figure>
+    <p class="fig-title">Improvement in log loss over the base model, on the newest 3,914 words</p>
+    <p class="fig-sub">Bars left of zero are better. Lines show 95% intervals from resampling words.</p>
+    <div class="chart" id="c-words"></div>
+    <figcaption>Base: the neural network trained on Anki learners, without personal settings. "Overall shift" lets the model learn one adjustment for this learner, with no word information.</figcaption>
+  </figure>
+  <div class="verdicts">
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>Word features help, clearly beyond a single overall adjustment, and the improvement interval stays well clear of zero.</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>The embedding does no better than three simple numbers (frequency, length, kanji). The gains aren't in a card's first two reviews, which is where a brand-new card needs them. And answer time is hard to predict from text (r ≈ 0.13).</p></div>
+  </div>
+</section>
+
+<section id="limits">
+  <span class="eyebrow">13 · Limits</span>
+  <h2>What these results don't show</h2>
+  <ul>
+    <li><strong>Live vs. frozen.</strong> Live methods use each review's outcome before predicting the next, as the app would. Plain FSRS and refit FSRS don't, which is why the comparison includes FSRS with the same live settings.</li>
+    <li><strong>500 of 10,000 learners.</strong> The neural network might catch up with FSRS given far more training data. These results are for 350 training learners.</li>
+    <li><strong>Review counts are simulated.</strong> The simulated learners forget the way FSRS assumes, scaled by their personal speed. Real learners are messier, so the review savings are an estimate of direction and size, not a promise.</li>
+    <li><strong>One Japanese learner.</strong> The word results come from one person's collection, so they describe that person's words.</li>
+  </ul>
+
+  <h2 style="margin-top:2.5rem">Glossary</h2>
+  <dl class="glossary">
+    <dt>Stability</dt><dd>Days until the chance of remembering a card falls to 90%.</dd>
+    <dt>FSRS-6</dt><dd>The spaced-repetition algorithm Yomu and Anki use; 21 fixed parameters turn each review into a new stability and difficulty.</dd>
+    <dt>Parameters</dt><dd>The adjustable numbers inside a model. Fitting means choosing them to match data.</dd>
+    <dt>Held-out learners</dt><dd>Learners kept out of training, so scores show how a method does on someone new.</dd>
+    <dt>Log loss</dt><dd>Average surprise at what actually happened. Lower is better.</dd>
+    <dt>Calibration</dt><dd>Whether predicted chances match how often things actually happen.</dd>
+    <dt>Neural network / GRU</dt><dd>A model that learns its own formulas from data; a GRU reads a sequence, like a card's reviews, in order.</dd>
+    <dt>Ablation</dt><dd>Removing one part of a model to measure what it contributed.</dd>
+    <dt>Prior</dt><dd>The starting guess, and its uncertainty, before any of a learner's reviews.</dd>
+    <dt>Bayesian updating / Kalman filter</dt><dd>Adjusting a guess after each new observation, by how surprising it was and how unsure the guess still is.</dd>
+    <dt>Drift (process noise)</dt><dd>Letting a guess become slightly less certain over time, so it can follow something that changes.</dd>
+    <dt>Embedding</dt><dd>A list of numbers a language model assigns to a word or sentence, placing similar meanings close together.</dd>
+    <dt>Oracle</dt><dd>A simulated scheduler that knows the hidden truth; the best possible result.</dd>
+  </dl>
+</section>
+</main>
+
+<div id="tip" role="tooltip"></div>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- helpers ----------
+const NS = 'http://www.w3.org/2000/svg';
+const $ = (id) => document.getElementById(id);
+const fmt = (x, d = 3) => Number(x).toFixed(d);
+const pct = (x, d = 0) => (x * 100).toFixed(d) + '%';
+function el(tag, attrs = {}, parent) {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+function text(parent, x, y, str, attrs = {}) {
+  const t = el('text', { x, y, ...attrs }, parent);
+  t.textContent = str;
+  return t;
+}
+const tip = $('tip');
+function bindTip(node, html) {
+  const show = (e) => {
+    tip.innerHTML = html; tip.classList.add('on');
+    const pt = e.touches ? e.touches[0] : e;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = pt.clientX + 14, y = pt.clientY - h - 10;
+    if (x + w > innerWidth - 8) x = pt.clientX - w - 14;
+    if (y < 8) y = pt.clientY + 16;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  };
+  node.addEventListener('pointermove', show);
+  node.addEventListener('pointerenter', show);
+  node.addEventListener('pointerleave', () => tip.classList.remove('on'));
+}
+function scale(d0, d1, r0, r1) {
+  const f = (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
+  f.invert = (p) => d0 + ((p - r0) / (r1 - r0)) * (d1 - d0);
+  return f;
+}
+function svgFor(container, width, height) {
+  container.innerHTML = '';
+  return el('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img' }, container);
+}
+function legend(container, items, dot = false) {
+  container.innerHTML = items.map(([label, color]) =>
+    `<span><i class="${dot ? 'dot' : ''}" style="background:${color}"></i>${label}</span>`).join('');
+}
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function yAxis(svg, y, ticks, x0, x1, fmtTick) {
+  const g = el('g', { class: 'grid' }, svg);
+  const t = el('g', { class: 'tick' }, svg);
+  for (const v of ticks) {
+    el('line', { x1: x0, x2: x1, y1: y(v), y2: y(v) }, g);
+    text(t, x0 - 8, y(v) + 4, fmtTick(v), { 'text-anchor': 'end' });
+  }
+}
+function xTicks(svg, x, ticks, y, fmtTick) {
+  const t = el('g', { class: 'tick' }, svg);
+  for (const v of ticks) text(t, x(v), y + 18, fmtTick(v), { 'text-anchor': 'middle' });
+}
+function axisLine(svg, x0, x1, y) { el('line', { class: 'axis-line', x1: x0, x2: x1, y1: y, y2: y }, svg); }
+function bar(svg, x, y, w, h, color) {
+  // 4px rounded data end, square at the baseline (vertical bars grow up)
+  const r = Math.min(4, w / 2, h);
+  const d = `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+  return el('path', { d, fill: color }, svg);
+}
+function hbar(svg, x0, x1, y, h, color) {
+  // horizontal bar from x0 toward x1, rounded at the data end
+  const left = Math.min(x0, x1), w = Math.abs(x1 - x0), r = Math.min(4, w / 2, h / 2);
+  const d = x1 >= x0
+    ? `M${left},${y}H${left + w - r}Q${left + w},${y} ${left + w},${y + r}V${y + h - r}Q${left + w},${y + h} ${left + w - r},${y + h}H${left}Z`
+    : `M${left + w},${y}H${left + r}Q${left},${y} ${left},${y + r}V${y + h - r}Q${left},${y + h} ${left + r},${y + h}H${left + w}Z`;
+  return el('path', { d, fill: color }, svg);
+}
+
+// ---------- FSRS-6 (port of shared/srs.js) ----------
+const W = [0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666,
+  0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542];
+const DECAY = -W[20], FACTOR = Math.pow(0.9, 1 / DECAY) - 1;
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const recall = (t, s) => Math.pow(1 + (FACTOR * t) / s, DECAY);
+const initD = (r) => clamp(W[4] - Math.exp(W[5] * (r - 1)) + 1, 1, 10);
+function review(card, r, elapsed) {
+  if (card.s == null) return { s: W[r - 1], d: initD(r) };
+  const R = recall(elapsed, card.s);
+  const damped = card.d + (-W[6] * (r - 3) * (10 - card.d)) / 9;
+  const d = clamp(W[7] * initD(4) + (1 - W[7]) * damped, 1, 10);
+  let s;
+  if (r === 1) {
+    s = Math.min(W[11] * Math.pow(card.d, -W[12]) * (Math.pow(card.s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - R)),
+      card.s / Math.exp(W[17] * W[18]));
+  } else {
+    s = card.s * (1 + Math.exp(W[8]) * (11 - card.d) * Math.pow(card.s, -W[9]) * (Math.exp(W[10] * (1 - R)) - 1));
+  }
+  return { s: Math.max(s, 0.001), d };
+}
+const intervalFor = (s) => clamp(Math.round((s / FACTOR) * (Math.pow(0.9, 1 / DECAY) - 1)), 1, 36500);
+
+// ---------- 1. forgetting curve ----------
+function drawCurve() {
+  const slider = $('stab');
+  const S = Math.round(Math.pow(10, (slider.value / 100) * 2)); // 1 .. 100 days
+  $('stab-out').textContent = `${S} day${S === 1 ? '' : 's'}`;
+  const W_ = 640, H = 280, m = { l: 44, r: 16, t: 12, b: 34 };
+  const svg = svgFor($('c-curve'), W_, H);
+  const tMax = 120;
+  const x = scale(0, tMax, m.l, W_ - m.r), y = scale(0, 1, H - m.b, m.t);
+  yAxis(svg, y, [0, 0.25, 0.5, 0.75, 1], m.l, W_ - m.r, (v) => pct(v));
+  axisLine(svg, m.l, W_ - m.r, y(0));
+  xTicks(svg, x, [0, 30, 60, 90, 120], H - m.b, (v) => v + 'd');
+  el('line', { x1: m.l, x2: W_ - m.r, y1: y(0.9), y2: y(0.9), stroke: css('--stamp'), 'stroke-width': 1, 'stroke-dasharray': '4 4' }, svg);
+  let d = '';
+  for (let t = 0; t <= tMax; t += 0.5) d += `${t ? 'L' : 'M'}${x(t).toFixed(1)},${y(recall(t, S)).toFixed(1)}`;
+  el('path', { d: d + `L${x(tMax)},${y(0)}L${x(0)},${y(0)}Z`, fill: css('--accent'), opacity: 0.08 }, svg);
+  el('path', { d, fill: 'none', stroke: css('--accent'), 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
+  if (S <= tMax) {
+    el('circle', { cx: x(S), cy: y(0.9), r: 5, fill: css('--accent'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
+    text(svg, x(S) + 8, y(0.9) - 8, `90% at day ${S}`, { class: 'label-strong' });
+  }
+  const at30 = recall(30, S);
+  text(svg, W_ - m.r, m.t + 10, `after 30 days: ${pct(at30)}`, { 'text-anchor': 'end' });
+  const hit = el('rect', { class: 'hit', x: m.l, y: m.t, width: W_ - m.l - m.r, height: H - m.t - m.b }, svg);
+  hit.addEventListener('pointermove', (e) => {
+    const box = svg.getBoundingClientRect();
+    const t = Math.max(0, Math.round(x.invert(((e.clientX - box.left) / box.width) * W_)));
+    tip.innerHTML = `Day ${t}: ${pct(recall(t, S), 1)} chance of remembering`;
+  });
+  bindTip(hit, '');
+}
+$('stab').addEventListener('input', drawCurve);
+
+// ---------- 2. card timeline ----------
+let card = { s: null, d: null }, day = 0, steps = [];
+function grade(r) {
+  const elapsed = steps.length ? steps[steps.length - 1].gap : 0;
+  if (steps.length) day += elapsed;
+  card = review(card, r, elapsed);
+  const gap = r === 1 ? 1 : intervalFor(card.s);
+  steps.push({ day, r, gap });
+  renderTimeline();
+}
+function renderTimeline() {
+  const box = $('timeline');
+  if (!steps.length) {
+    box.innerHTML = '<span class="step">New card: grade its first review</span>';
+    $('timeline-state').textContent = '';
+    return;
+  }
+  box.innerHTML = steps.map((s) =>
+    `<span class="step${s.r === 1 ? ' fail' : ''}">day ${s.day} · ${s.r === 1 ? 'forgot' : 'remembered'} → next in ${s.gap}d</span>`).join('');
+  $('timeline-state').textContent = `stability ${card.s.toFixed(1)} days · difficulty ${card.d.toFixed(1)} of 10`;
+}
+$('btn-pass').addEventListener('click', () => grade(3));
+$('btn-fail').addEventListener('click', () => grade(1));
+$('btn-reset').addEventListener('click', () => { card = { s: null, d: null }; day = 0; steps = []; renderTimeline(); });
+
+// ---------- data-driven charts ----------
+const NAMES = {
+  'fsrs-default': 'FSRS, default settings',
+  'fsrs-refit': 'FSRS, refit per learner',
+  'fsrs-default (live)': 'FSRS + live personal settings',
+  'personalized (live)': 'Neural network + live personal settings',
+  'population': 'Neural network, no personal settings',
+  'oracle': 'Oracle (knows the truth)',
+  'fsrs-live': 'FSRS + live personal settings',
+};
+const COLORS = {
+  'fsrs-default': '--s1', 'fsrs-refit': '--s2', 'fsrs-default (live)': '--s3', 'fsrs-live': '--s3',
+  'personalized (live)': '--s4', 'oracle': '--s5',
+};
+const color = (key) => css(COLORS[key]);
+
+function fillNumbers(data) {
+  for (const node of document.querySelectorAll('[data-ll]')) {
+    const [n, model] = node.dataset.ll.split('|');
+    node.textContent = fmt(data.evaluation[n].models[model].log_loss);
+  }
+}
+
+function drawSpread(data) {
+  const rates = data.pass_rates;
+  const sorted = [...rates].sort((a, b) => a - b);
+  $('spread-sub').textContent = `100 test learners. Lowest ${pct(sorted[0])}, median ${pct(sorted[Math.floor(sorted.length / 2)])}, highest ${pct(sorted[sorted.length - 1])}.`;
+  const bins = [];
+  for (let b = 0.3; b < 1.0001; b += 0.05) bins.push({ from: b, to: b + 0.05, n: 0 });
+  for (const r of rates) {
+    const i = Math.min(bins.length - 1, Math.max(0, Math.floor((r - 0.3) / 0.05 + 1e-9)));
+    bins[i].n++;
+  }
+  const W_ = 640, H = 240, m = { l: 36, r: 12, t: 12, b: 34 };
+  const svg = svgFor($('c-spread'), W_, H);
+  const maxN = Math.max(...bins.map((b) => b.n));
+  const x = scale(0.3, 1.05, m.l, W_ - m.r), y = scale(0, Math.ceil(maxN / 5) * 5, H - m.b, m.t);
+  const ticks = []; for (let v = 0; v <= Math.ceil(maxN / 5) * 5; v += 5) ticks.push(v);
+  yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => v);
+  axisLine(svg, m.l, W_ - m.r, y(0));
+  xTicks(svg, x, [0.3, 0.5, 0.7, 0.9, 1.0], H - m.b, (v) => pct(v));
+  el('line', { x1: x(0.9), x2: x(0.9), y1: m.t, y2: y(0), stroke: css('--stamp'), 'stroke-dasharray': '4 4' }, svg);
+  text(svg, x(0.9) - 6, m.t + 10, '90% target', { 'text-anchor': 'end' });
+  for (const b of bins) {
+    if (!b.n) continue;
+    const bw = Math.min(24, x(b.to) - x(b.from) - 2);
+    const bx = x(b.from) + (x(b.to) - x(b.from) - bw) / 2;
+    const node = bar(svg, bx, y(b.n), bw, y(0) - y(b.n), css('--s1'));
+    bindTip(node, `${b.n} learner${b.n === 1 ? '' : 's'} passed ${pct(b.from)}–${pct(b.to)} of reviews`);
+  }
+}
+
+// Each learner's average predicted chance and actual pass rate in the window
+function learnerCalibration(data, model) {
+  return data.learners.filter((l) => l.checkpoints['1000']).map((l) => {
+    const bins = l.checkpoints['1000'].calibration[model];
+    const n = bins.reduce((s, b) => s + b[0], 0);
+    return { user: l.user, n, p: bins.reduce((s, b) => s + b[1], 0) / n, y: bins.reduce((s, b) => s + b[2], 0) / n };
+  });
+}
+
+function drawCalibration(data) {
+  const models = ['fsrs-default', 'fsrs-default (live)'];
+  legend($('calib-legend'), models.map((m) => [NAMES[m], color(m)]), true);
+  const gaps = models.map((mo) => learnerCalibration(data, mo).map((d) => Math.abs(d.p - d.y)));
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const over10 = (a) => a.filter((v) => v > 0.1).length;
+  $('calib-sub').textContent = `Average miss per learner: ${(mean(gaps[0]) * 100).toFixed(1)} points for default FSRS (off by more than 10 points for ${over10(gaps[0])} of ${gaps[0].length} learners), ${(mean(gaps[1]) * 100).toFixed(1)} points with live settings (${over10(gaps[1])} learner${over10(gaps[1]) === 1 ? '' : 's'}).`;
+  const W_ = 520, H = 420, m = { l: 52, r: 16, t: 12, b: 44 };
+  const svg = svgFor($('c-calib'), W_, H);
+  const all = models.flatMap((mo) => learnerCalibration(data, mo)).flatMap((d) => [d.p, d.y]);
+  const lo = Math.max(0, Math.floor(Math.min(...all) * 10) / 10);
+  const x = scale(lo, 1, m.l, W_ - m.r), y = scale(lo, 1, H - m.b, m.t);
+  const ticks = []; for (let v = lo; v <= 1 + 1e-9; v += 0.1) ticks.push(Math.round(v * 10) / 10);
+  yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => pct(v));
+  axisLine(svg, m.l, W_ - m.r, y(lo));
+  xTicks(svg, x, ticks, H - m.b, (v) => pct(v));
+  text(svg, (m.l + W_ - m.r) / 2, H - 4, 'predicted chance of passing (learner average)', { 'text-anchor': 'middle' });
+  text(svg, 12, (m.t + H - m.b) / 2, 'actually passed', { 'text-anchor': 'middle', transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})` });
+  el('line', { x1: x(lo), y1: y(lo), x2: x(1), y2: y(1), stroke: css('--ink-2'), 'stroke-width': 1 }, svg);
+  text(svg, x(lo) + 8, y(lo + 0.03) - 4, 'model right', { fill: css('--muted') });
+  for (const mo of models) {
+    for (const d of learnerCalibration(data, mo)) {
+      const c = el('circle', { cx: x(d.p), cy: y(d.y), r: 5, fill: color(mo), stroke: css('--surface'), 'stroke-width': 2, opacity: 0.9 }, svg);
+      bindTip(c, `<b>${NAMES[mo]}</b><br>learner ${d.user}<br>predicted ${pct(d.p, 1)} · passed ${pct(d.y, 1)}`);
+    }
+  }
+}
+
+function drawAblation(data) {
+  const rows = [
+    ['Neural network (GRU)', data.validation.model.best],
+    ['Without answer times', data.validation['no-time'].best],
+    ['Logistic regression', data.validation.logistic.best],
+  ];
+  const W_ = 640, rowH = 40, m = { l: 180, r: 70, t: 8, b: 30 };
+  const H = m.t + m.b + rows.length * rowH;
+  const svg = svgFor($('c-ablation'), W_, H);
+  const lo = 0.254, hi = 0.263;
+  const x = scale(lo, hi, m.l, W_ - m.r);
+  const t = el('g', { class: 'grid' }, svg);
+  const tk = el('g', { class: 'tick' }, svg);
+  for (let v = lo; v <= hi + 1e-9; v += 0.003) {
+    el('line', { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b }, t);
+    text(tk, x(v), H - m.b + 18, v.toFixed(3), { 'text-anchor': 'middle' });
+  }
+  rows.forEach(([label, v], i) => {
+    const yy = m.t + i * rowH + (rowH - 22) / 2;
+    text(svg, m.l - 10, yy + 15, label, { 'text-anchor': 'end' });
+    const node = hbar(svg, m.l, x(v), yy, 22, i === 0 ? css('--s4') : css('--axis'));
+    text(svg, x(v) + 8, yy + 15, v.toFixed(4), { class: 'label-strong' });
+    bindTip(node, `${label}: validation log loss ${v.toFixed(4)}`);
+  });
+}
+
+function drawChange(data) {
+  const c = data.changing_learner;
+  legend($('change-legend'), [['No drift', css('--s1')], ['With drift (chosen)', css('--s3')]]);
+  const first = c.rolling_pass[0], last = c.rolling_pass[c.rolling_pass.length - 1];
+  $('change-sub').textContent = `Test learner ${c.user}. Their pass rate rose from about ${pct(first)} to about ${pct(last)} over their first 1,500 reviews.`;
+  const n = (c.setting['0.0'].length - 1) * c.every;
+  const W_ = 640, m = { l: 44, r: 16, t: 10, b: 30 };
+  // pass rate panel
+  {
+    const H = 170;
+    const svg = svgFor($('c-change-pass'), W_, H);
+    const x = scale(0, n, m.l, W_ - m.r), y = scale(0, 1, H - m.b, m.t);
+    yAxis(svg, y, [0, 0.5, 1], m.l, W_ - m.r, (v) => pct(v));
+    axisLine(svg, m.l, W_ - m.r, y(0));
+    xTicks(svg, x, [0, 500, 1000, 1500].filter((v) => v <= n), H - m.b, (v) => v.toLocaleString());
+    const offset = c.rolling_window;
+    const pts = c.rolling_pass.map((v, i) => [i * c.every + offset, v]).filter(([t]) => t <= n);
+    el('path', { d: pts.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t)},${y(v)}`).join(''), fill: 'none', stroke: css('--ink-2'), 'stroke-width': 2 }, svg);
+    text(svg, W_ - m.r, m.t + 12, 'share of last 100 reviews passed', { 'text-anchor': 'end' });
+  }
+  // setting panel
+  {
+    const H = 220;
+    const svg = svgFor($('c-change-setting'), W_, H);
+    const all = [...c.setting['0.0'], ...c.setting['0.03']];
+    const lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all));
+    const x = scale(0, n, m.l, W_ - m.r), y = scale(lo, hi, H - m.b, m.t);
+    const ticks = []; for (let v = lo; v <= hi; v++) ticks.push(v);
+    yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => (v > 0 ? '+' : '') + v);
+    el('line', { x1: m.l, x2: W_ - m.r, y1: y(0), y2: y(0), stroke: css('--axis') }, svg);
+    xTicks(svg, x, [0, 500, 1000, 1500].filter((v) => v <= n), H - m.b, (v) => v.toLocaleString());
+    text(svg, (m.l + W_ - m.r) / 2, H - 2, 'reviews', { 'text-anchor': 'middle' });
+    for (const [key, col] of [['0.0', css('--s1')], ['0.03', css('--s3')]]) {
+      const vals = c.setting[key];
+      el('path', { d: vals.map((v, i) => `${i ? 'L' : 'M'}${x(i * c.every)},${y(v)}`).join(''), fill: 'none', stroke: col, 'stroke-width': 2 }, svg);
+      const lastV = vals[vals.length - 1];
+      el('circle', { cx: x((vals.length - 1) * c.every), cy: y(lastV), r: 4, fill: col, stroke: css('--surface'), 'stroke-width': 2 }, svg);
+    }
+    const hit = el('rect', { class: 'hit', x: m.l, y: m.t, width: W_ - m.l - m.r, height: H - m.t - m.b }, svg);
+    hit.addEventListener('pointermove', (e) => {
+      const box = svg.getBoundingClientRect();
+      const t = x.invert(((e.clientX - box.left) / box.width) * W_);
+      const i = clamp(Math.round(t / c.every), 0, c.setting['0.0'].length - 1);
+      tip.innerHTML = `After ${(i * c.every).toLocaleString()} reviews<br>no drift: ${c.setting['0.0'][i].toFixed(2)}<br>with drift: ${c.setting['0.03'][i].toFixed(2)}`;
+    });
+    bindTip(hit, '');
+  }
+}
+
+function drawDrift(data) {
+  const pts = data.drift;
+  const W_ = 640, H = 240, m = { l: 52, r: 16, t: 16, b: 40 };
+  const svg = svgFor($('c-drift'), W_, H);
+  const xs = pts.map((p, i) => i);
+  const x = scale(0, pts.length - 1, m.l + 10, W_ - m.r - 10);
+  const vals = pts.map((p) => p.log_loss);
+  const lo = Math.floor(Math.min(...vals) * 500) / 500, hi = Math.ceil(Math.max(...vals) * 500) / 500;
+  const y = scale(lo, hi, H - m.b, m.t);
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += 0.002) ticks.push(v);
+  yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => v.toFixed(3));
+  const tk = el('g', { class: 'tick' }, svg);
+  pts.forEach((p, i) => text(tk, x(i), H - m.b + 18, p.drift === 0 ? 'none' : String(p.drift), { 'text-anchor': 'middle' }));
+  text(svg, (m.l + W_ - m.r) / 2, H - 4, 'drift per review (each step about 3× the last)', { 'text-anchor': 'middle' });
+  el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.log_loss)}`).join(''), fill: 'none', stroke: css('--s3'), 'stroke-width': 2 }, svg);
+  const best = pts.reduce((a, b) => (b.log_loss < a.log_loss ? b : a));
+  pts.forEach((p, i) => {
+    const isBest = p === best;
+    const c = el('circle', { cx: x(i), cy: y(p.log_loss), r: isBest ? 6 : 4, fill: isBest ? css('--stamp') : css('--s3'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
+    bindTip(c, `drift ${p.drift}: log loss ${p.log_loss.toFixed(4)}${isBest ? ' (chosen)' : ''}`);
+  });
+  const bi = pts.indexOf(best);
+  text(svg, x(bi), y(best.log_loss) + 22, 'chosen', { 'text-anchor': 'middle', class: 'label-strong' });
+  text(svg, x(0) + 4, y(pts[0].log_loss) - 10, 'can’t keep up', { 'text-anchor': 'start' });
+  text(svg, x(pts.length - 1), y(pts[pts.length - 1].log_loss) - 12, 'chases noise', { 'text-anchor': 'end' });
+}
+
+const RESULT_MODELS = ['fsrs-default', 'fsrs-refit', 'personalized (live)', 'fsrs-default (live)'];
+function drawResults(data) {
+  const ns = ['50', '200', '1000'];
+  legend($('results-legend'), RESULT_MODELS.map((mo) => [NAMES[mo], color(mo)]));
+  const W_ = 640, H = 300, m = { l: 52, r: 150, t: 14, b: 36 };
+  const svg = svgFor($('c-results'), W_, H);
+  const x = scale(0, 2, m.l + 20, W_ - m.r);
+  const vals = ns.flatMap((n) => RESULT_MODELS.map((mo) => data.evaluation[n].models[mo].log_loss));
+  const lo = Math.floor(Math.min(...vals) * 50) / 50, hi = Math.ceil(Math.max(...vals) * 50) / 50;
+  const y = scale(lo, hi, H - m.b, m.t);
+  const ticks = []; for (let v = lo; v <= hi + 1e-9; v += 0.02) ticks.push(v);
+  yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => v.toFixed(2));
+  xTicks(svg, x, [0, 1, 2], H - m.b, (i) => `${Number(ns[i]).toLocaleString()} reviews`);
+  const ends = [];
+  for (const mo of RESULT_MODELS) {
+    const pts = ns.map((n, i) => [x(i), y(data.evaluation[n].models[mo].log_loss), n]);
+    el('path', { d: pts.map(([px, py], i) => `${i ? 'L' : 'M'}${px},${py}`).join(''), fill: 'none', stroke: color(mo), 'stroke-width': 2 }, svg);
+    for (const [px, py, n] of pts) {
+      const c = el('circle', { cx: px, cy: py, r: 4.5, fill: color(mo), stroke: css('--surface'), 'stroke-width': 2 }, svg);
+      bindTip(c, `<b>${NAMES[mo]}</b><br>after ${Number(n).toLocaleString()} reviews: ${fmt(data.evaluation[n].models[mo].log_loss, 4)}`);
+    }
+    ends.push({ mo, y: pts[2][1] });
+  }
+  // end labels with leader lines, spread so they don't collide
+  ends.sort((a, b) => a.y - b.y);
+  let prev = -Infinity;
+  for (const e of ends) {
+    const ly = Math.max(e.y, prev + 16);
+    prev = ly;
+    el('line', { x1: x(2) + 6, x2: x(2) + 18, y1: e.y, y2: ly, stroke: css('--axis') }, svg);
+    text(svg, x(2) + 22, ly + 4, NAMES[e.mo].replace('personal settings', 'settings').replace(', default settings', ' default').replace(', refit per learner', ' refit'));
+  }
+
+  const table = $('results-table');
+  const best = Object.fromEntries(ns.map((n) => [n, Math.min(...RESULT_MODELS.map((mo) => data.evaluation[n].models[mo].log_loss))]));
+  table.innerHTML = `<thead><tr><th>Method</th>${ns.map((n) => `<th>After ${Number(n).toLocaleString()}</th>`).join('')}</tr></thead><tbody>` +
+    RESULT_MODELS.concat(['population']).map((mo) => `<tr><td>${NAMES[mo]}</td>${ns.map((n) => {
+      const v = data.evaluation[n].models[mo].log_loss;
+      return `<td class="${v === best[n] ? 'best' : ''}">${fmt(v, 4)}</td>`;
+    }).join('')}</tr>`).join('') + '</tbody>';
+
+  const refit = data.evaluation['1000'].models['fsrs-refit'].log_loss;
+  const live = data.evaluation['1000'].models['fsrs-default (live)'].log_loss;
+  const refit50 = data.evaluation['50'].models['fsrs-refit'].log_loss;
+  const live50 = data.evaluation['50'].models['fsrs-default (live)'].log_loss;
+  $('results-keyline').textContent = `FSRS with live personal settings cuts prediction error by ${pct(1 - live / refit)} compared with Anki-style refitting after 1,000 reviews, and by ${pct(1 - live50 / refit50)} after only 50.`;
+}
+
+let whoN = '1000';
+function drawWho(data) {
+  const seg = $('who-seg');
+  if (!seg.children.length) {
+    for (const n of ['200', '1000']) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = `after ${Number(n).toLocaleString()} reviews`;
+      b.setAttribute('aria-pressed', String(n === whoN));
+      b.addEventListener('click', () => { whoN = n; for (const c of seg.children) c.setAttribute('aria-pressed', String(c === b)); drawWho(data); });
+      seg.appendChild(b);
+    }
+  }
+  const pts = data.learners.map((l) => l.checkpoints[whoN]).filter(Boolean).map((c, i) => ({
+    x: c.history_pass, d: c.log_loss['fsrs-default (live)'] - c.log_loss['fsrs-refit'], c,
+  }));
+  const better = pts.filter((p) => p.d < 0).length;
+  $('who-sub').textContent = `${better} of ${pts.length} learners predicted better with live settings after ${Number(whoN).toLocaleString()} reviews.`;
+  const W_ = 640, H = 340, m = { l: 52, r: 16, t: 16, b: 40 };
+  const svg = svgFor($('c-who'), W_, H);
+  const x = scale(0.2, 1, m.l, W_ - m.r), y = scale(-0.4, 0.4, H - m.b, m.t);
+  yAxis(svg, y, [-0.4, -0.2, 0, 0.2, 0.4], m.l, W_ - m.r, (v) => (v > 0 ? '+' : '') + v.toFixed(1));
+  el('line', { x1: m.l, x2: W_ - m.r, y1: y(0), y2: y(0), stroke: css('--ink-2'), 'stroke-width': 1 }, svg);
+  xTicks(svg, x, [0.2, 0.4, 0.6, 0.8, 0.9, 1], H - m.b, (v) => pct(v));
+  text(svg, (m.l + W_ - m.r) / 2, H - 4, 'learner’s pass rate in the reviews learned from', { 'text-anchor': 'middle' });
+  el('line', { x1: x(0.9), x2: x(0.9), y1: m.t, y2: H - m.b, stroke: css('--stamp'), 'stroke-dasharray': '4 4' }, svg);
+  text(svg, m.l + 8, y(-0.4) - 6, 'live settings better ↓', { fill: css('--good') });
+  text(svg, m.l + 8, y(0.4) + 14, 'refit FSRS better ↑', { fill: css('--bad') });
+  for (const p of pts) {
+    const cy = y(clamp(p.d, -0.4, 0.4));
+    const c = el('circle', { cx: x(clamp(p.x, 0.2, 1)), cy, r: 5, fill: p.d < 0 ? css('--s3') : css('--s2'), stroke: css('--surface'), 'stroke-width': 2 }, svg);
+    bindTip(c, `passed ${pct(p.x)} of earlier reviews<br>live settings: ${fmt(p.c.log_loss['fsrs-default (live)'])}<br>refit FSRS: ${fmt(p.c.log_loss['fsrs-refit'])}<br>change: ${p.d > 0 ? '+' : ''}${fmt(p.d)}`);
+  }
+}
+
+const WL = ['fsrs-default', 'fsrs-refit', 'fsrs-live', 'oracle'];
+let wlLearner = null;
+function drawWorkload(data) {
+  const wl = data.workload;
+  const learners = Object.keys(wl.results);
+  if (!wlLearner) wlLearner = learners[0];
+  const seg = $('wl-seg');
+  if (!seg.children.length) {
+    for (const l of learners) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = l.replace(/ \(.*\)/, '');
+      b.setAttribute('aria-pressed', String(l === wlLearner));
+      b.addEventListener('click', () => { wlLearner = l; for (const c of seg.children) c.setAttribute('aria-pressed', String(c === b)); drawWorkload(data); });
+      seg.appendChild(b);
+    }
+  }
+  legend($('wl-legend'), WL.map((s) => [NAMES[s], color(s)]), true);
+  const r = wl.results[wlLearner];
+  const base = r['fsrs-default'], live = r['fsrs-live'];
+  const dRev = live.reviews - base.reviews, dKnown = live.known_at_end - base.known_at_end;
+  $('wl-summary').innerHTML = `<strong>${wlLearner}:</strong> compared with Yomu today, live settings ${dRev < 0 ? `<strong>save ${Math.round(-dRev).toLocaleString()} reviews</strong> (${pct(-dRev / base.reviews)})` : `<strong>cost ${Math.round(dRev).toLocaleString()} more reviews</strong> (${pct(dRev / base.reviews)})`} and the learner ends up knowing <strong>${dKnown >= 0 ? Math.round(dKnown) + ' more' : Math.round(-dKnown) + ' fewer'} words</strong> (${Math.round(live.known_at_end).toLocaleString()} vs ${Math.round(base.known_at_end).toLocaleString()}). Reviews passed: ${pct(live.pass_rate)} vs ${pct(base.pass_rate)} (target 90%).`;
+  $('wl-cap').textContent = `Averages over ${wl.seeds} simulated learners of each kind. Even the oracle passes fewer than 90% of reviews for fast forgetters, because a forgotten card always waits at least a day and some of it fades even in that time.`;
+
+  const panel = (container, key, label, fmtV) => {
+    const W_ = 640, rowH = 34, m = { l: 210, r: 90, t: 22, b: 8 };
+    const H = m.t + m.b + WL.length * rowH;
+    const svg = svgFor(container, W_, H);
+    const max = Math.max(...learners.flatMap((l) => WL.map((s) => wl.results[l][s][key])));
+    const x = scale(0, max, m.l, W_ - m.r);
+    text(svg, m.l, 14, label, { class: 'label-strong' });
+    WL.forEach((s, i) => {
+      const v = r[s][key];
+      const yy = m.t + i * rowH + (rowH - 20) / 2;
+      text(svg, m.l - 10, yy + 14, NAMES[s], { 'text-anchor': 'end' });
+      const node = hbar(svg, m.l, x(v), yy, 20, color(s));
+      text(svg, x(v) + 8, yy + 14, fmtV(v));
+      bindTip(node, `<b>${NAMES[s]}</b><br>${label.toLowerCase()}: ${fmtV(v)}<br>reviews passed: ${pct(r[s].pass_rate)}`);
+    });
+  };
+  panel($('c-wl-reviews'), 'reviews', 'Reviews over 180 days', (v) => Math.round(v).toLocaleString());
+  panel($('c-wl-known'), 'known_at_end', 'Words recalled on day 180 (of 1,800)', (v) => Math.round(v).toLocaleString());
+
+  const t = $('wl-table');
+  t.innerHTML = `<thead><tr><th>Learner</th><th>Reviews today</th><th>Reviews, live</th><th>Change</th><th>Words known today</th><th>Words known, live</th></tr></thead><tbody>` +
+    learners.map((l) => {
+      const b = wl.results[l]['fsrs-default'], v = wl.results[l]['fsrs-live'];
+      const ch = (v.reviews - b.reviews) / b.reviews;
+      return `<tr><td>${l}</td><td>${Math.round(b.reviews).toLocaleString()}</td><td>${Math.round(v.reviews).toLocaleString()}</td><td>${ch > 0 ? '+' : ''}${pct(ch)}</td><td>${Math.round(b.known_at_end).toLocaleString()}</td><td>${Math.round(v.known_at_end).toLocaleString()}</td></tr>`;
+    }).join('') + '</tbody>';
+}
+
+function drawAnswerTime(data) {
+  const q = data.answer_time;
+  const W_ = 640, H = 260, m = { l: 48, r: 16, t: 16, b: 46 };
+  const svg = svgFor($('c-time'), W_, H);
+  const maxV = Math.ceil(Math.max(...q.map((b) => b.next_fail_rate)) * 20) / 20;
+  const y = scale(0, maxV, H - m.b, m.t);
+  const ticks = []; for (let v = 0; v <= maxV + 1e-9; v += 0.05) ticks.push(v);
+  yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => pct(v));
+  axisLine(svg, m.l, W_ - m.r, y(0));
+  const slot = (W_ - m.l - m.r) / q.length;
+  q.forEach((b, i) => {
+    const bw = 24, bx = m.l + slot * i + (slot - bw) / 2;
+    const node = bar(svg, bx, y(b.next_fail_rate), bw, y(0) - y(b.next_fail_rate), i === q.length - 1 ? css('--stamp') : css('--s1'));
+    text(svg, bx + bw / 2, y(b.next_fail_rate) - 8, pct(b.next_fail_rate, 1), { 'text-anchor': 'middle', class: 'label-strong' });
+    const range = i === q.length - 1 ? `over ${b.from.toFixed(1)}s` : `${b.from.toFixed(1)}–${b.to.toFixed(1)}s`;
+    text(svg, bx + bw / 2, H - m.b + 18, range, { 'text-anchor': 'middle', class: '' }).classList.add('tick');
+    bindTip(node, `Answers taking ${range}: ${pct(b.next_fail_rate, 1)} failed next time<br>${b.n.toLocaleString()} reviews`);
+  });
+  text(svg, (m.l + W_ - m.r) / 2, H - 6, 'time to answer the previous (passed) review', { 'text-anchor': 'middle' });
+}
+
+function drawWords(data) {
+  const res = data.words.results;
+  const rows = Object.entries(res).filter(([k]) => k !== 'base').map(([k, v]) => ({
+    label: k.replace('base + overall shift', 'Overall shift only').replace('handcrafted', 'Frequency, length, kanji').replace('embedding', 'Those + text embedding').replace(', no time', ', no answer-time target'),
+    mean: v['all reviews'].log_loss - res.base['all reviews'].log_loss,
+    ci: v['minus base, 95% CI'],
+  }));
+  const W_ = 640, rowH = 34, m = { l: 260, r: 20, t: 8, b: 34 };
+  const H = m.t + m.b + rows.length * rowH;
+  const svg = svgFor($('c-words'), W_, H);
+  const lo = Math.min(...rows.map((r) => r.ci[0])) - 0.001;
+  const x = scale(lo, 0.001, m.l, W_ - m.r);
+  const g = el('g', { class: 'grid' }, svg), tk = el('g', { class: 'tick' }, svg);
+  for (let v = 0; v >= lo; v -= 0.004) {
+    el('line', { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b }, g);
+    text(tk, x(v), H - m.b + 18, v === 0 ? '0' : v.toFixed(3), { 'text-anchor': 'middle' });
+  }
+  el('line', { x1: x(0), x2: x(0), y1: m.t, y2: H - m.b, stroke: css('--ink-2') }, svg);
+  rows.forEach((r, i) => {
+    const yy = m.t + i * rowH + (rowH - 18) / 2;
+    text(svg, m.l - 10, yy + 13, r.label, { 'text-anchor': 'end' });
+    const node = hbar(svg, x(0), x(r.mean), yy, 18, i === 0 ? css('--axis') : css('--s3'));
+    el('line', { x1: x(r.ci[0]), x2: x(r.ci[1]), y1: yy + 9, y2: yy + 9, stroke: css('--ink'), 'stroke-width': 1.5 }, svg);
+    for (const v of r.ci) el('line', { x1: x(v), x2: x(v), y1: yy + 4, y2: yy + 14, stroke: css('--ink'), 'stroke-width': 1.5 }, svg);
+    bindTip(node, `${r.label}<br>change ${fmt(r.mean, 4)} (95%: ${fmt(r.ci[0], 4)} to ${fmt(r.ci[1], 4)})`);
+  });
+}
+
+// ---------- boot ----------
+drawCurve();
+renderTimeline();
+let DATA = null;
+function drawAll() {
+  if (!DATA) return;
+  fillNumbers(DATA);
+  drawSpread(DATA); drawCalibration(DATA); drawAblation(DATA); drawChange(DATA); drawDrift(DATA);
+  drawResults(DATA); drawWho(DATA); drawWorkload(DATA); drawAnswerTime(DATA); drawWords(DATA);
+}
+fetch('data.json').then((r) => r.json()).then((d) => { DATA = d; drawAll(); })
+  .catch(() => { for (const n of document.querySelectorAll('.chart:empty')) n.textContent = 'The chart data (data.json) could not be loaded.'; });
+// Redraw on theme changes so SVG colors follow the tokens
+const mq = matchMedia('(prefers-color-scheme: dark)');
+mq.addEventListener?.('change', () => { drawCurve(); drawAll(); });
+new MutationObserver(() => { drawCurve(); drawAll(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+})();
+</script>

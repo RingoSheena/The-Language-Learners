@@ -45,3 +45,10 @@ def test_ablations_train_and_load(tmp_path):
     faster = card_tensors(learners[0].reviews.assign(duration_ms=500.0), learners[0].words)
     slower = card_tensors(learners[0].reviews.assign(duration_ms=30_000.0), learners[0].words)
     assert torch.equal(no_time.log_stability(faster), no_time.log_stability(slower))
+
+
+def test_oracle_matches_default_fsrs_for_an_average_learner():
+    from yomu_ml.workload import run
+    assert run('oracle', 0.0, 0.0, seed=1, days=20) == run('fsrs-default', 0.0, 0.0, seed=1, days=20)
+    slow = run('fsrs-live', -1.5, -1.5, seed=1, days=40)
+    assert slow['reviews'] > run('fsrs-default', -1.5, -1.5, seed=1, days=40)['reviews']

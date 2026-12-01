@@ -41,6 +41,10 @@ These come from 500 anki-revlogs-10k users: 350 to train, 50 for validation, and
 - With live settings on both, the GRU doesn't beat FSRS at this scale. The gain comes from the personalization, not the neural network.
 - On validation log loss, the GRU beats the logistic ablation (0.2560 vs 0.2615) and its own no-answer-time version (0.2582).
 
+## Explainer page
+
+`explainer/index.html` walks through all of this for someone new to spaced repetition, with charts of the results above. It also covers `yomu_ml/workload.py`, which simulates learners to count how many reviews each scheduler saves or costs. To rebuild its data after new runs, run `.venv/Scripts/python -m yomu_ml.workload` and then `.venv/Scripts/python explainer/export_data.py`. To view it locally, serve the folder (`python -m http.server -d explainer`), since it loads `data.json`.
+
 ## Data
 
 - `synthetic:N`: simulated learners, each with hidden settings (how fast they forget, how much kanji costs them), who review on the app's FSRS schedule. It checks that the machinery can find a pattern that is really there. It says nothing about real learners.
