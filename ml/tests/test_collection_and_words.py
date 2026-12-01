@@ -61,3 +61,12 @@ def test_newest_cards_are_the_test_set():
     assert test == {9, 0}
     assert val == {8}
     assert 5 in train and 1 in train
+
+
+def test_bootstrap_by_card_brackets_a_consistent_improvement():
+    from yomu_ml.words import bootstrap_by_card
+    rng = np.random.default_rng(0)
+    card_index = np.repeat(np.arange(200), 5)
+    difference = -0.01 + rng.normal(0, 0.002, len(card_index))
+    low, high = bootstrap_by_card(difference, card_index, np.ones(len(card_index), bool))
+    assert low < -0.01 < high < 0

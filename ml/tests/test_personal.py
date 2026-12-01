@@ -50,6 +50,17 @@ def test_uncertainty_shrinks_with_reviews():
     assert sds[0] < personal.prior().sd[0]
 
 
+def test_drift_lets_settings_follow_a_learner_who_changes():
+    rng = np.random.default_rng(4)
+    before = simulated_reviews(-1.0, 1500, rng)
+    after = simulated_reviews(0.5, 300, rng)
+    z, elapsed, log_s, recalled = (np.concatenate(pair) for pair in zip(before, after))
+    fixed = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled)
+    drifting = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled, drift=1e-3)
+    assert abs(drifting.mean[0] - 0.5) < abs(fixed.mean[0] - 0.5)
+    assert drifting.sd[0] > fixed.sd[0]
+
+
 def test_settings_without_data_stay_at_the_prior():
     rng = np.random.default_rng(3)
     z, elapsed, log_s, recalled = simulated_reviews(0.5, 300, rng)

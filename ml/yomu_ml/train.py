@@ -83,17 +83,18 @@ def train_population(model, train_cards, val_cards, epochs, batch_size, lr, devi
     return best
 
 
-def learn_prior(model, learners, min_sd=0.05):
+def learn_prior(model, learners, min_sd=0.05, max_reviews=2000):
     """How much learners' settings really vary, by empirical Bayes: run each
     training learner's reviews through the update from a wide prior, then
     take the spread of where they end up, minus the part that's just each
     estimate's own uncertainty. Settings no learner has data for (word
-    features, on Anki) keep the default spread."""
+    features, on Anki) keep the default spread. Each learner's first
+    max_reviews count, the range the evaluation scores."""
     decay = model.decay.item()
     wide = personal.prior(sd=[2.0] * len(personal.SETTINGS))
     means, variances, informed = [], [], np.zeros(len(personal.SETTINGS), bool)
     for learner in learners:
-        stream = review_stream(model, card_tensors(learner.reviews, learner.words))
+        stream = review_stream(model, card_tensors(learner.reviews.iloc[:max_reviews], learner.words))
         if len(stream['row']) < 50:
             continue
         z = personal.setting_inputs(stream['words'], stream['known'])
@@ -104,11 +105,57 @@ def learn_prior(model, learners, min_sd=0.05):
     if not means:
         return personal.prior().mean, personal.prior().sd
     means, variances = np.array(means), np.array(variances)
-    spread = np.sqrt(np.maximum(means.var(0) - variances.mean(0), min_sd ** 2))
+    # Learners differ with heavy tails (on Anki, pass rates run from about
+    # 40% to 100%), so the center and spread are the median and the median
+    # absolute deviation, which a few extreme learners can't inflate.
+    center = np.median(means, 0)
+    robust_var = (1.4826 * np.median(np.abs(means - center), 0)) ** 2
+    spread = np.sqrt(np.maximum(robust_var - variances.mean(0), min_sd ** 2))
     default = personal.prior()
-    mean = np.where(informed, means.mean(0), default.mean)
+    mean = np.where(informed, center, default.mean)
     sd = np.where(informed, spread, default.sd)
     return mean, sd
+
+
+DRIFTS = [0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 0.1]
+
+
+def learn_drift(model, learners, prior_mean, prior_sd, max_reviews=2000):
+    """How much a learner's forgetting setting may drift per review: the
+    value in DRIFTS that best predicts each next review of the validation
+    learners, updating as it goes (the way the app would use it)."""
+    decay = model.decay.item()
+    prior = personal.prior(prior_mean, prior_sd)
+    streams = []
+    for learner in learners:
+        stream = review_stream(model, card_tensors(learner.reviews.iloc[:max_reviews], learner.words))
+        z = personal.setting_inputs(stream['words'], stream['known'])
+        streams.append((z, stream['elapsed'], stream['log_s'], stream['recalled']))
+    weights = [len(recalled) for *_, recalled in streams]
+    losses = {}
+    for drift in DRIFTS:
+        per_learner = [personal.online_log_loss(prior, *stream[:3], decay, stream[3], drift) for stream in streams]
+        losses[drift] = float(np.average(per_learner, weights=weights))
+    print('drift: ' + ', '.join(f'{d:g} {loss:.4f}' for d, loss in losses.items()))
+    return min(losses, key=losses.get)
+
+
+def refit_prior(path):
+    from .model import load
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    model, saved = load(path, device)
+    ids, load_learner = open_source(saved['data'], saved.get('max_users'))
+    train_ids, val_ids, _ = split_users(ids, seed=saved.get('seed', 0))
+    prior_mean, prior_sd = learn_prior(model, (load_learner(i) for i in train_ids))
+    print_prior(prior_mean, prior_sd)
+    drift = learn_drift(model, [load_learner(i) for i in val_ids], prior_mean, prior_sd)
+    extra = {k: v for k, v in saved.items() if k not in ('config', 'state', 'prior_mean', 'prior_sd')}
+    save(model, path, prior_mean, prior_sd, {**extra, 'drift': drift})
+    print(f'saved {path}')
+
+
+def print_prior(mean, sd):
+    print('personal prior:', ', '.join(f'{n} {m:+.2f} sd {s:.2f}' for n, m, s in zip(personal.SETTINGS, mean, sd)))
 
 
 def main():
@@ -124,7 +171,15 @@ def main():
                         help='logistic: the no-neural-network ablation')
     parser.add_argument('--no-answer-time', action='store_true', help='ablation: ignore answer times')
     parser.add_argument('--seed', type=int, default=0)
+    parser.add_argument('--max-len', type=int, default=MAX_LEN,
+                        help='reviews kept per card for training (memory grows with it)')
+    parser.add_argument('--refit-prior', action='store_true',
+                        help='keep the trained model at --out and only learn its prior again')
     args = parser.parse_args()
+
+    if args.refit_prior:
+        refit_prior(args.out)
+        return
 
     torch.manual_seed(args.seed)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -133,20 +188,23 @@ def main():
     print(f'{len(train_ids)} training, {len(val_ids)} validation, {len(test_ids)} test learners; {device}')
 
     train_learners = [load(i) for i in train_ids]
-    to_cards = lambda learners: concat_cards([card_tensors(l.reviews, l.words, MAX_LEN) for l in learners])
+    to_cards = lambda learners: concat_cards([card_tensors(l.reviews, l.words, args.max_len) for l in learners])
     train_cards = to_cards(train_learners)
     val_cards = to_cards([load(i) for i in val_ids])
     print(f'{int(train_cards.scored.sum())} training reviews')
 
     model = ARCHITECTURES[args.arch](hidden_size=args.hidden, answer_time=not args.no_answer_time).to(device)
     best = train_population(model, train_cards, val_cards, args.epochs, args.batch_size, args.lr, device, args.seed)
-    prior_mean, prior_sd = learn_prior(model, train_learners)
-    print('personal prior:', ', '.join(f'{n} {m:+.2f} sd {s:.2f}'
-                                       for n, m, s in zip(personal.SETTINGS, prior_mean, prior_sd)))
-
     os.makedirs(os.path.dirname(args.out) or '.', exist_ok=True)
-    save(model, args.out, prior_mean, prior_sd, {
-        'data': args.data, 'max_users': args.max_users, 'seed': args.seed, 'validation_log_loss': best})
+    extra = {'data': args.data, 'max_users': args.max_users, 'seed': args.seed, 'max_len': args.max_len,
+             'validation_log_loss': best}
+    # Saved now with the default prior, so a failure below doesn't lose training
+    save(model, args.out, personal.prior().mean, personal.prior().sd, extra)
+    prior_mean, prior_sd = learn_prior(model, train_learners)
+    print_prior(prior_mean, prior_sd)
+    extra['drift'] = learn_drift(model, [load(i) for i in val_ids], prior_mean, prior_sd)
+
+    save(model, args.out, prior_mean, prior_sd, extra)
     print(f'saved {args.out}')
 
 

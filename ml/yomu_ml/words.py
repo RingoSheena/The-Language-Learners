@@ -182,6 +182,19 @@ def train_variant(table, inputs, card_index, train, val, time_weight, seed=0, st
     return shift.cpu().double().numpy(), time.cpu().numpy() + time_mean
 
 
+def bootstrap_by_card(difference, card_index, rows, rounds=2000, seed=0):
+    """95% interval for the mean per-review difference in log loss,
+    resampling whole test cards (a card's reviews aren't independent)."""
+    cards = card_index[rows]
+    _, cards = np.unique(cards, return_inverse=True)
+    sums = np.bincount(cards, difference[rows])
+    counts = np.bincount(cards)
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(sums), (rounds, len(sums)))
+    means = sums[picks].sum(1) / counts[picks].sum(1)
+    return [float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))]
+
+
 VARIANTS = [
     # name, features, time weight
     ('base', None, 0),
@@ -208,18 +221,20 @@ def run(learner, embeddings, base=None, device='cpu'):
     passed_test = test[card_index] & (table['recalled'] > 0)
     factor = 0.9 ** (-1 / table['decay']) - 1
 
-    results, shifts = {}, {}
+    results, losses = {}, {}
     for name, features, time_weight in VARIANTS:
         if features is None:
             shift, time = np.zeros(len(card_ids)), None
         else:
             inputs = card_inputs(learner, card_ids, embeddings, features)
             shift, time = train_variant(table, inputs, card_index, train, val, time_weight, device=device)
-        shifts[name] = shift
         p = (1 + factor * table['elapsed'] * np.exp(-(table['log_s'] + shift[card_index]))) ** -table['decay']
         pick = lambda rows: (p[rows], table['recalled'][rows], table['elapsed'][rows],
                              table['n_before'][rows], table['lapses_before'][rows])
         results[name] = {'all reviews': score(*pick(on_test)), 'first 2 reviews': score(*pick(early))}
+        q = np.clip(p, 1e-6, 1 - 1e-6)
+        y = table['recalled']
+        losses[name] = -(y * np.log(q) + (1 - y) * np.log(1 - q))
         if time is not None and time_weight > 0:
             # Per card: predicted vs average answer time on its passes
             seen = card_index[passed_test]
@@ -227,6 +242,10 @@ def run(learner, embeddings, base=None, device='cpu'):
             totals = np.bincount(seen, table['log_time'][passed_test], minlength=len(card_ids))
             has = counts > 0
             results[name]['answer time r'] = float(np.corrcoef(time[has], totals[has] / counts[has])[0, 1])
+    for name in results:
+        if name != 'base':
+            results[name]['minus base, 95% CI'] = bootstrap_by_card(
+                losses[name] - losses['base'], card_index, on_test)
     return results, {'train cards': int(train.sum()), 'test cards': int(test.sum()),
                      'test reviews': int(on_test.sum()), 'first-2 test reviews': int(early.sum())}
 
@@ -248,11 +267,13 @@ def main():
     results, sizes = run(learner, embeddings, base, device)
 
     print(', '.join(f'{v} {k}' for k, v in sizes.items()))
-    print(f'\n  {"model":<24} {"log loss":>9} {"first 2":>9} {"RMSE(bins)":>11} {"AUC":>7} {"time r":>7}')
+    print(f'\n  {"model":<24} {"log loss":>9} {"first 2":>9} {"RMSE(bins)":>11} {"AUC":>7} {"time r":>7}'
+          '   log loss vs base (95% CI)')
     for name, r in results.items():
-        time_r = f'{r["answer time r"]:>7.3f}' if 'answer time r' in r else ''
+        time_r = f'{r["answer time r"]:>7.3f}' if 'answer time r' in r else ' ' * 7
+        versus = '   {:+.4f} .. {:+.4f}'.format(*r['minus base, 95% CI']) if 'minus base, 95% CI' in r else ''
         print(f'  {name:<24} {r["all reviews"]["log_loss"]:>9.4f} {r["first 2 reviews"]["log_loss"]:>9.4f}'
-              f' {r["all reviews"]["rmse_bins"]:>11.4f} {r["all reviews"]["auc"]:>7.4f} {time_r}')
+              f' {r["all reviews"]["rmse_bins"]:>11.4f} {r["all reviews"]["auc"]:>7.4f} {time_r}{versus}')
     os.makedirs(os.path.dirname(args.out) or '.', exist_ok=True)
     with open(args.out, 'w') as f:
         json.dump({'collection': args.collection, 'base': args.base or 'fsrs-default', **sizes, 'results': results}, f, indent=2)

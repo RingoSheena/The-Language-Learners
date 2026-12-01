@@ -18,6 +18,13 @@ step for this one observation): the gradient of the review's log-likelihood
 in u, scaled by how uncertain u still is. Early on that's a fair step;
 as reviews pile up the precision grows and each one moves u less, so a few
 bad days barely change a schedule built on hundreds of reviews.
+
+Learners change, though (one who failed half their reviews in their first
+months may pass 80% a year later), so the belief also allows for drift:
+before each review, the forgetting setting's variance grows a little
+(process noise, as in a Kalman filter). Old reviews then count for
+gradually less, and the settings can't become so certain that they stop
+tracking the learner. How much drift to allow is learned (train.py).
 """
 
 from dataclasses import dataclass
@@ -69,9 +76,19 @@ def predict(belief, z, elapsed, log_s, decay):
     return p
 
 
-def update(belief, z, elapsed, log_s, decay, recalled):
+def drift_noise(drift):
+    """Per-review variance added to each setting: drift for the overall
+    forgetting setting; the word settings are taken to stay put."""
+    return np.array([drift] + [0.0] * (len(SETTINGS) - 1))
+
+
+def update(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
     """The belief after one review. z [k]; elapsed, log_s scalars from the
-    population model; recalled the review's outcome."""
+    population model; recalled the review's outcome; drift the variance the
+    forgetting setting gains per review."""
+    if drift:
+        covariance = np.linalg.inv(belief.precision) + np.diag(drift_noise(drift))
+        belief = Belief(belief.mean, np.linalg.inv(covariance))
     s = log_s + z @ belief.mean
     p, a = _curve(elapsed, s, decay)
     p = min(max(p, 1e-6), 1 - 1e-6)
@@ -86,8 +103,27 @@ def update(belief, z, elapsed, log_s, decay, recalled):
     return Belief(mean, precision)
 
 
-def adapt(belief, z, elapsed, log_s, decay, recalled):
+def adapt(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
     """Runs update over a sequence of reviews, in order."""
     for i in range(len(recalled)):
-        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]))
+        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]), drift)
     return belief
+
+
+def online_predictions(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
+    """Each review's prediction from the reviews before it, updating after
+    each, as the app would: (predictions, the belief at the end)."""
+    predictions = np.empty(len(recalled))
+    for i in range(len(recalled)):
+        predictions[i] = predict(belief, z[i], elapsed[i], log_s[i], decay)
+        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]), drift)
+    return predictions, belief
+
+
+def online_log_loss(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
+    """Average log loss of online_predictions: how well the settings track
+    a learner live."""
+    p, _ = online_predictions(belief, z, elapsed, log_s, decay, recalled, drift)
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    y = np.asarray(recalled, float)
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))) if len(y) else 0.0

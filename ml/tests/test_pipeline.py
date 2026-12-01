@@ -22,7 +22,7 @@ def test_train_then_evaluate():
     assert len(mean) == len(sd) == len(personal.SETTINGS)
 
     prior = personal.prior(mean, sd)
-    results = [evaluate_learner({'': (model, prior)}, l, checkpoints=(50, 200), window=200) for l in learners[3:]]
+    results = [evaluate_learner({'': (model, prior, 1e-4)}, l, checkpoints=(50, 200), window=200) for l in learners[3:]]
     summary = summarize(results, np.random.default_rng(0))
     for n in (50, 200):
         for scores in summary[n]['models'].values():

@@ -12,6 +12,13 @@ settings change during it.
   fsrs-refit     -- FSRS-6 refit to the first N reviews, like Anki's optimizer
   population     -- the trained model with no personal settings
   personalized   -- the trained model with settings adapted on the first N
+  personalized (live) -- the same, but still updating after every review
+                    in the window, as the app would. The others can't do
+                    this, so it's not a like-for-like comparison: it shows
+                    what live updating adds on top.
+  fsrs-default (live), fsrs-refit (live) -- FSRS with the same live
+                    update of an overall forgetting setting, so live
+                    updating can be credited separately from the model.
 
 The learners and split are the same as train.py's for the same --data,
 --max-users and --seed, so the test learners were never trained on.
@@ -19,6 +26,7 @@ The learners and split are the same as train.py's for the same --data,
 
 import argparse
 import json
+import multiprocessing
 import os
 import time
 
@@ -37,7 +45,7 @@ WINDOW = 500
 def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
     """{checkpoint: {predictions by model name, outcomes, bin features}}.
 
-    models -- {label: (trained model, personal prior)}. The main model has
+    models -- {label: (trained model, personal prior, drift)}. The main model has
               label '' and gives 'population' and 'personalized'; others
               (ablations) give 'population (label)' and so on.
     """
@@ -63,20 +71,26 @@ def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
             'fsrs-refit': at(fsrs.predict_recall(torch.tensor(refit), cards)),
         }
         settings = {}
-        for label, (model, prior) in models.items():
+        for label, (model, prior, drift) in models.items():
             decay = model.decay.item()
             stream = review_stream(model, cards)
             before = stream['row'] < n
             inside = (stream['row'] >= n) & (stream['row'] < n + window)
             z = personal.setting_inputs(stream['words'], stream['known'])
             belief = personal.adapt(prior, z[before], stream['elapsed'][before],
-                                    stream['log_s'][before], decay, stream['recalled'][before])
+                                    stream['log_s'][before], decay, stream['recalled'][before], drift)
             suffix = f' ({label})' if label else ''
             # The prior's mean is all zeros: no personal adjustment
             predictions['population' + suffix] = personal.predict(
                 personal.prior(), z[inside], stream['elapsed'][inside], stream['log_s'][inside], decay)
             predictions['personalized' + suffix] = personal.predict(
                 belief, z[inside], stream['elapsed'][inside], stream['log_s'][inside], decay)
+            if not label:
+                predictions['personalized (live)'], _ = personal.online_predictions(
+                    belief, z[inside], stream['elapsed'][inside], stream['log_s'][inside], decay,
+                    stream['recalled'][inside], drift)
+                for name, w in (('fsrs-default', fsrs.DEFAULT_W), ('fsrs-refit', refit)):
+                    predictions[name + ' (live)'] = fsrs_live(w, cards, n, window, prior, drift)
             settings[label] = belief.mean.tolist()
 
         chosen = reviews.iloc[rows]
@@ -88,6 +102,50 @@ def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
             'settings': settings,
         }
     return results
+
+
+def fsrs_live(w, cards, n, window, model_prior, drift):
+    """FSRS's predictions for the window, with an overall forgetting setting
+    on top that's adapted on the first n reviews and keeps updating, exactly
+    as the personalized model's is. It starts centered on FSRS (mean 0)
+    with the population model's spread."""
+    log_s = torch.log(fsrs.stability_before(torch.tensor(w, dtype=torch.float64), cards))
+    scored = cards.scored
+    rows = cards.row[scored].numpy()
+    order = np.argsort(rows)
+    rows, log_s = rows[order], log_s[scored].numpy()[order]
+    elapsed, recalled = cards.elapsed[scored].numpy()[order], cards.recalled[scored].numpy()[order]
+    z = personal.setting_inputs(np.zeros((len(rows), 3)), np.zeros(len(rows)))
+    prior = personal.prior(np.zeros(len(personal.SETTINGS)), model_prior.sd)
+    before, inside = rows < n, (rows >= n) & (rows < n + window)
+    belief = personal.adapt(prior, z[before], elapsed[before], log_s[before], w[20], recalled[before], drift)
+    p, _ = personal.online_predictions(belief, z[inside], elapsed[inside], log_s[inside], w[20],
+                                       recalled[inside], drift)
+    return p
+
+
+# Each worker process loads the models and data source once.
+_worker = {}
+
+
+def _init_worker(model_specs, data, max_users):
+    torch.set_num_threads(1)
+    _worker['models'] = load_models(model_specs)
+    _worker['load'] = open_source(data, max_users)[1]
+
+
+def _evaluate_user(user_id):
+    return evaluate_learner(_worker['models'], _worker['load'](user_id))
+
+
+def load_models(model_specs):
+    """{label: (model, prior, drift)} from {label: checkpoint path}."""
+    models = {}
+    for label, path in model_specs.items():
+        model, saved = load(path)
+        prior = personal.prior(saved['prior_mean'], saved['prior_sd'])
+        models[label] = (model, prior, saved.get('drift', 0.0))
+    return models
 
 
 def bootstrap_difference(a, b, weights, rng, rounds=2000):
@@ -147,20 +205,21 @@ def main():
     parser.add_argument('--seed', type=int)
     parser.add_argument('--ablation', action='append', default=[], metavar='LABEL=PATH',
                         help='another trained model to compare, e.g. "no answer time=runs/anki/no-time.pt"')
+    parser.add_argument('--workers', type=int, default=6,
+                        help='learners evaluated in parallel')
     parser.add_argument('--out', help='where to save the results as JSON')
     args = parser.parse_args()
 
-    model, saved = load(args.model)
+    saved = torch.load(args.model, map_location='cpu')
     data = args.data or saved['data']
     max_users = args.max_users if args.max_users is not None else saved.get('max_users')
     seed = args.seed if args.seed is not None else saved.get('seed', 0)
-    models = {'': (model, personal.prior(saved['prior_mean'], saved['prior_sd']))}
+    model_specs = {'': args.model}
     for spec in args.ablation:
         label, _, path = spec.partition('=')
-        other, other_saved = load(path)
-        models[label] = (other, personal.prior(other_saved['prior_mean'], other_saved['prior_sd']))
+        model_specs[label] = path
 
-    ids, load_learner = open_source(data, max_users)
+    ids, _ = open_source(data, max_users)
     # Learners from another source than the model's training data (like
     # your own collection) were never trained on, so all of them are test
     # learners.
@@ -170,9 +229,12 @@ def main():
         test_ids = ids
     start = time.time()
     per_learner = []
-    for i, user_id in enumerate(test_ids):
-        per_learner.append(evaluate_learner(models, load_learner(user_id)))
-        print(f'\r{i + 1}/{len(test_ids)} learners ({time.time() - start:.0f}s)', end='', flush=True)
+    # Learners are independent, so they're evaluated in parallel processes
+    workers = max(1, min(args.workers, len(test_ids)))
+    with multiprocessing.Pool(workers, _init_worker, (model_specs, data, max_users)) as pool:
+        for result in pool.imap(_evaluate_user, test_ids):
+            per_learner.append(result)
+            print(f'\r{len(per_learner)}/{len(test_ids)} learners ({time.time() - start:.0f}s)', end='', flush=True)
     print()
 
     summary = summarize(per_learner, np.random.default_rng(0))

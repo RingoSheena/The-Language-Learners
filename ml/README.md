@@ -13,6 +13,10 @@ Research code for replacing Yomu's fixed FSRS-6 schedule with a recall model tha
 
 `python -m yomu_ml.evaluate` uses a checkpoint protocol. For each test learner and each N of 50, 200 and 1,000 reviews, every model may learn from the first N reviews. It is then scored on the next 500 with its settings frozen. The output is log loss (the main score), RMSE (bins) as the FSRS benchmark defines it, and AUC. It also shows the personalized model's log-loss difference against each other model, with a 95% bootstrap interval across learners and the share of learners it does better for. Learners, not reviews, are split into train, validation and test, so the population model never sees a test learner.
 
+Two more kinds of row show what live updating adds. **personalized (live)** keeps updating after every review in the window, as the app would. **fsrs-default (live)** and **fsrs-refit (live)** put the same live update of an overall forgetting setting on top of FSRS, so the gain from live updating can be separated from the gain from the model.
+
+The settings may drift: before each review, the forgetting setting's variance grows a little, so it can follow a learner who changes. Anki learners do change a lot. One test learner passed 36% of their first 1,000 reviews and 79% of the next 500. The amount of drift is chosen on the validation learners by how well each next review is predicted.
+
 **Ablations.** Each ablation trains a variant with `train.py` and adds it to the comparison with `--ablation LABEL=PATH`:
 
 - `--arch logistic` replaces the GRU with a weighted sum of review counts, the last grade, interval and answer time, and the word features (like half-life regression).
@@ -22,6 +26,20 @@ Research code for replacing Yomu's fixed FSRS-6 schedule with a recall model tha
 `words.py` reports its own ablations: the base model alone, an overall shift only, hand-picked features (rank, length and kanji count), and the embedding, each with and without the answer-time target.
 
 The evaluation drops same-day repeat reviews of a card, as the FSRS benchmark's main table does. The models predict recall across days.
+
+## Results so far
+
+These come from 500 anki-revlogs-10k users: 350 to train, 50 for validation, and 100 held out for testing. The table shows log loss on each test learner's next 500 reviews after N reviews; lower is better.
+
+| After N reviews | FSRS default | FSRS refit | GRU personalized (live) | FSRS default + live settings |
+|---|---|---|---|---|
+| 50 | 0.4297 | 0.4476 | 0.3750 | **0.3641** |
+| 200 | 0.4166 | 0.4142 | 0.3603 | **0.3534** |
+| 1,000 | 0.3911 | 0.3815 | 0.3542 | **0.3498** |
+
+- Live Bayesian personal settings cut log loss by about 8% compared with refitting FSRS (Anki's optimizer) at 1,000 reviews, and by about 19% at 50 reviews, where refitting makes things worse than the defaults.
+- With live settings on both, the GRU doesn't beat FSRS at this scale. The gain comes from the personalization, not the neural network.
+- On validation log loss, the GRU beats the logistic ablation (0.2560 vs 0.2615) and its own no-answer-time version (0.2582).
 
 ## Data
 

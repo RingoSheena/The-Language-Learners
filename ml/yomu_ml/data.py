@@ -114,6 +114,11 @@ class CardTensors:
         """scored, limited to prepared-review rows start..end-1."""
         return self.scored & (self.row >= start) & (self.row < end)
 
+    def chunks(self, size):
+        """The cards in groups of at most size, in order."""
+        for start in range(0, self.rating.shape[0], size):
+            yield CardTensors(**{k: v[start:start + size] for k, v in self.__dict__.items()})
+
     def to(self, device):
         return CardTensors(**{k: v.to(device) for k, v in self.__dict__.items()})
 

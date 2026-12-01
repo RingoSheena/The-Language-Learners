@@ -112,6 +112,9 @@ class LogisticModel(RecallModel):
 ARCHITECTURES = {'gru': RecallModel, 'logistic': LogisticModel}
 
 
+CHUNK_CARDS = 4096
+
+
 @torch.no_grad()
 def review_stream(model, cards, start=0, end=None):
     """The scored reviews in prepared-row range start..end-1, in the order
@@ -119,8 +122,9 @@ def review_stream(model, cards, start=0, end=None):
     population model, the card's word features, elapsed days and outcome.
     Arrays, on the CPU."""
     device = next(model.parameters()).device
-    cards = cards.to(device)
-    log_s = model.log_stability(cards)
+    # A chunk of cards at a time, so a long history fits on the GPU
+    log_s = torch.cat([model.log_stability(chunk.to(device)).cpu()
+                       for chunk in cards.chunks(CHUNK_CARDS)])
     where = cards.rows_between(start, end if end is not None else float('inf'))
     card_index = where.nonzero()[:, 0]
     rows = cards.row[where]
