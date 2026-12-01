@@ -12,6 +12,7 @@ import { getEpubUploadProblem } from './bookUpload.js'
 import { cardReviewStats, reviewsInDays, summarizePractice } from './flashcardStats.js'
 import { lookupFrequencies, lookupTerms } from './dictionary.js'
 import { resolveGoogleUser, verifyGoogleToken } from './google.js'
+import { loadSenseModel, scoreSenses, SENSE_RANKING_ENABLED } from './senseEmbeddings.js'
 import { cardRank } from './frequency.js'
 import { EPUB_TOO_LARGE_MESSAGE, MAX_EPUB_SIZE_BYTES } from '../../shared/epubUpload.js'
 import { isValidTimeZone } from '../../shared/practiceDay.js'
@@ -1046,6 +1047,45 @@ app.post('/api/dictionary/lookup', requireUser, (req, res) => {
   }
 })
 
+// How well each meaning of a looked-up word fits the sentence it was read
+// in, so the popup can show the closest one first (see
+// shared/senseRanking.js). The client sends the meanings it already got
+// from /api/dictionary/lookup.
+const MAX_SENTENCE_LENGTH = 300
+const MAX_SENSES = 100
+const MAX_SENSE_LENGTH = 1000
+
+app.post('/api/dictionary/rank', requireUser, async (req, res) => {
+  const { sentence, senses } = req.body ?? {}
+
+  if (
+    typeof sentence !== 'string' ||
+    !sentence.trim() ||
+    sentence.length > MAX_SENTENCE_LENGTH ||
+    !Array.isArray(senses) ||
+    senses.length > MAX_SENSES ||
+    !senses.every((sense) => typeof sense === 'string' && sense.length <= MAX_SENSE_LENGTH)
+  ) {
+    return res.status(400).json({ error: 'That ranking request is not valid.' })
+  }
+
+  if (!SENSE_RANKING_ENABLED) {
+    return res.status(503).json({ error: 'Context ranking is turned off.' })
+  }
+
+  try {
+    res.json({ scores: await scoreSenses(sentence, senses) })
+  } catch (error) {
+    console.error('Unable to rank meanings:', error)
+    res.status(500).json({ error: 'The meanings could not be ranked.' })
+  }
+})
+
 app.listen(port, () => {
   console.log(`Server listening on http://localhost:${port}`)
+
+  // Load the model now, so the first lookup doesn't wait for it
+  if (SENSE_RANKING_ENABLED) {
+    loadSenseModel().catch((error) => console.error('Unable to load the sense-ranking model:', error))
+  }
 })

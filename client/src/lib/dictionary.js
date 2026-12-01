@@ -1,6 +1,8 @@
 // src/lib/dictionary.js
 // Answers lookups from JMdict and a word frequency list (JPDB's) on the server. Falls back to a small built-in
 // starter list when the server can't be reached.
+import { flattenSenses, rankDefinitions } from "../../../shared/senseRanking.js";
+
 const BUILTIN_TXT = `は|は (wa)|topic marker particle
 が|が|subject marker particle
 を|を (o)|object marker particle
@@ -383,6 +385,27 @@ function search(pieces, k, c) {
   const g = GRAMMAR.get(tok);
   if (g) return { info: { word: tok, surface: tok, freq: [], defs: [{ r: null, gloss: [g] }] }, i: k, j: k, text: tok };
   return { info: null, i: k, j: k, text: tok };
+}
+
+// ---------------------------------------------------------------------------
+// Context ranking: JMdict lists meanings most common first, whatever the sentence. The server scores each
+// meaning against the sentence the word was read in (server/src/senseEmbeddings.js), and the closest one goes
+// first. Resolves to info with its defs reordered, or null when there's nothing to rank or the server can't
+// (model still loading, ranking turned off, offline), so the frequency order stays.
+// ---------------------------------------------------------------------------
+export async function rankByContext(info, sentence) {
+  const senses = flattenSenses(info?.defs ?? []);
+  if (senses.length < 2 || !sentence) return null;
+  try {
+    const r = await fetch("/api/dictionary/rank", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sentence, senses }) });
+    if (!r.ok) return null;
+    const { scores } = await r.json();
+    if (scores?.length !== senses.length) return null;
+    return { ...info, defs: rankDefinitions(info.defs, scores), sentence };
+  } catch {
+    return null;
+  }
 }
 
 // Single-string lookup (kept so older callers still work)

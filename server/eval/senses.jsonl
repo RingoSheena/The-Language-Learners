@@ -1,0 +1,45 @@
+# Hand-labeled examples for npm run eval:senses (format: src/senseEval.js).
+# These first ones are made-up sentences to start from. Add real ones from books with npm run label:senses.
+{"word":"掛ける","sentence":"壁に絵を掛けた。","answer":"to hang up (e.g. a coat"}
+{"word":"掛ける","sentence":"眼鏡を掛けて新聞を読んだ。","answer":"to put on (glasses"}
+{"word":"掛ける","sentence":"夜遅くに母に電話を掛けた。","answer":"to make (a call)"}
+{"word":"掛ける","sentence":"この橋を作るのに十年も掛けた。","answer":"to spend (time, money)"}
+{"word":"掛ける","sentence":"ご飯に醤油を掛けて食べた。","answer":"to pour (liquid) onto"}
+{"word":"掛ける","sentence":"皆さんにご迷惑を掛けて申し訳ありません。","answer":"to cause (someone inconvenience"}
+{"word":"手","sentence":"食事の前に手を洗いなさい。","answer":"hand, arm"}
+{"word":"手","sentence":"人手が足りないので、手を貸してください。","answer":"hand, worker, help"}
+{"word":"手","sentence":"もう打つ手がない。","answer":"means, way, trick"}
+{"word":"引く","sentence":"ドアを強く引いて開けた。","answer":"to pull, to tug"}
+{"word":"引く","sentence":"冬になるとよく風邪を引く。","answer":"to catch (a cold)"}
+{"word":"引く","sentence":"彼女は毎晩ピアノを引いている。","answer":"to play (a stringed"}
+{"word":"引く","sentence":"分からない言葉を辞書で引いた。","answer":"to look up (in a dictionary"}
+{"word":"取る","sentence":"棚の上の本を取ってください。","answer":"to take, to pick up"}
+{"word":"取る","sentence":"来週、一週間の休みを取る。","answer":"to get, to obtain"}
+{"word":"取る","sentence":"財布を誰かに取られた。","answer":"to take away, to steal"}
+{"word":"上手","sentence":"彼女は英語がとても上手だ。","answer":"skillful, skilled, proficient"}
+{"word":"上手","sentence":"役者が舞台の上手から登場した。","answer":"right side of the stage"}
+{"word":"出す","sentence":"明日までにレポートを出してください。","answer":"to submit"}
+{"word":"出す","sentence":"友達に手紙を出した。","answer":"to send (e.g. letter)"}
+{"word":"出す","sentence":"かばんから財布を出した。","answer":"to take out, to get out"}
+{"word":"顔","sentence":"朝起きて顔を洗った。","answer":"face, visage"}
+{"word":"顔","sentence":"彼は悲しそうな顔をしていた。","answer":"look, (facial) expression"}
+{"word":"顔","sentence":"彼女はこの会社の顔だ。","answer":"representative, (the) face"}
+{"word":"切る","sentence":"包丁で野菜を切った。","answer":"to cut, to cut through"}
+{"word":"切る","sentence":"部屋を出る前に電気を切った。","answer":"to turn off"}
+{"word":"切る","sentence":"話の途中で電話を切られた。","answer":"to hang up (the phone)"}
+{"word":"落ちる","sentence":"木から林檎が落ちた。","answer":"to fall, to drop, to come down, to crash"}
+{"word":"落ちる","sentence":"勉強しなかったので試験に落ちた。","answer":"to fail (an exam)"}
+{"word":"落ちる","sentence":"洗ってもシャツの染みが落ちない。","answer":"to come off (of dirt"}
+{"word":"甘い","sentence":"このケーキは甘すぎる。","answer":"sweet-tasting"}
+{"word":"甘い","sentence":"あの先生は学生に甘い。","answer":"indulgent, lenient"}
+{"word":"甘い","sentence":"世の中はそんなに甘くないよ。","answer":"naive, overly optimistic"}
+{"word":"重い","sentence":"この箱は重くて一人では持てない。","answer":"heavy, weighty"}
+{"word":"重い","sentence":"父は重い病気にかかった。","answer":"serious (punishment, illness"}
+{"word":"重い","sentence":"明日の試験のことを考えると気が重い。","answer":"heavy (feeling), depressed"}
+{"word":"頭","sentence":"転んで頭を打った。","answer":"head"}
+{"word":"頭","sentence":"彼はとても頭がいい。","answer":"mind, brains, intellect"}
+{"word":"乗る","sentence":"毎朝八時の電車に乗る。","answer":"to get on (train"}
+{"word":"乗る","sentence":"そんなうまい話には乗らないよ。","answer":"to be deceived"}
+{"word":"払う","sentence":"レジでお金を払った。","answer":"to pay (e.g. money, bill)"}
+{"word":"払う","sentence":"運転中は周りに注意を払う必要がある。","answer":"to pay (e.g. attention)"}
+{"word":"払う","sentence":"コートの雪を払ってから家に入った。","answer":"to brush off"}

@@ -67,6 +67,7 @@ export default function DefinitionPopup({ popup }) {
 
   const defs = info?.defs ?? []
   const freq = info?.freq ?? []
+  const ranked = Boolean(info?.sentence)
 
   const readings = [
     ...new Set(
@@ -174,19 +175,40 @@ export default function DefinitionPopup({ popup }) {
             {readings.join('、 ') || '(no reading data)'}
           </div>
 
+          {/* Set once the meanings are reordered by the sentence (see
+              rankByContext); the first one is then the closest fit */}
+          {ranked && (
+            <div
+              title={`Ranked by how well each meaning fits: ${info.sentence}`}
+              style={{ fontSize: 11, color: '#3a7a55', fontWeight: 600, letterSpacing: 0.3 }}
+            >
+              BEST FIT FOR THIS SENTENCE
+            </div>
+          )}
+
           {defs.length > 0 ? (
-            defs.slice(0, 4).map((d, i) => (
-              <div
-                key={i}
-                style={{
-                  fontSize: 15,
-                  lineHeight: 1.5,
-                  marginTop: 4,
-                }}
-              >
-                {clip((d.gloss ?? []).join('; '))}
-              </div>
-            ))
+            defs.slice(0, 4).map((d, i) => {
+              const [first = '', ...rest] = d.gloss ?? []
+              return (
+                <div
+                  key={i}
+                  style={{
+                    fontSize: 15,
+                    lineHeight: 1.5,
+                    marginTop: 4,
+                  }}
+                >
+                  {ranked && i === 0 ? (
+                    <>
+                      <strong>{clip(first)}</strong>
+                      {rest.length > 0 && `; ${clip(rest.join('; '), Math.max(40, 300 - first.length))}`}
+                    </>
+                  ) : (
+                    clip((d.gloss ?? []).join('; '))
+                  )}
+                </div>
+              )
+            })
           ) : (
             <div style={{ fontSize: 15 }}>
               No definition found.
