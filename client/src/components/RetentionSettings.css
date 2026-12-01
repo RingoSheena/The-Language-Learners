@@ -53,6 +53,20 @@
   letter-spacing: -0.01em;
 }
 
+.setting-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.setting-checkbox input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--pl-accent, currentColor);
+}
+
 .setting-option-help {
   margin: 0;
   color: var(--pl-muted);

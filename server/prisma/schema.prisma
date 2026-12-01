@@ -23,6 +23,12 @@ model User {
   createdAt    DateTime @default(now())
   // Flashcard target recall, see shared/srs.js
   desiredRetention Float @default(0.9)
+  // Whether intervals adapt to how fast this learner forgets, and what's
+  // been learned about that from their reviews (shared/personalSchedule.js;
+  // null until their first review that counts). It keeps learning while
+  // turned off, so turning it on takes effect right away.
+  personalSchedule Boolean @default(true)
+  memory           Json?
 
   books        Book[]
   flashcards   Flashcard[]

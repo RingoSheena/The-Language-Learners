@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getSettings, updateSettings } from '../lib/flashcardsApi.js'
 import { averageReviews, passIntervals } from '../retentionPreview.js'
 import { DEFAULT_RETENTION } from '../../../shared/srs.js'
+import { forgettingMultiplier } from '../../../shared/personalSchedule.js'
 import './RetentionSettings.css'
 
 // Target recall choices, within shared/srs.js's MIN_RETENTION..MAX_RETENTION
@@ -64,18 +65,37 @@ function RetentionPreview({ selected }) {
   )
 }
 
+// Reviews of seen-before cards it takes before the estimate means much
+const SETTLED_REVIEWS = 30
+
+// What adaptive scheduling has learned so far, in words
+function memorySummary({ memory }) {
+  if (memory.reviews < SETTLED_REVIEWS) {
+    return `Still learning: it has ${memory.reviews} of about ${SETTLED_REVIEWS} reviews it needs before your schedule changes much.`
+  }
+  const multiplier = forgettingMultiplier(memory)
+  const times = multiplier >= 10 || multiplier < 0.1 ? multiplier.toPrecision(1) : multiplier.toFixed(1)
+  if (Math.abs(Math.log(multiplier)) < 0.1) {
+    return `From ${memory.reviews} reviews: you remember about as long as the average learner, so your intervals stay close to the standard ones.`
+  }
+  return multiplier > 1
+    ? `From ${memory.reviews} reviews: you remember about ${times}× as long as the average learner, so your cards come back about ${times}× later.`
+    : `From ${memory.reviews} reviews: you forget faster than the average learner, so your cards come back sooner, at about ${times}× the standard interval.`
+}
+
 // The review schedule panel on the flashcard settings page. onChange
-// hears the saved target recall, so the page's previews can use it.
+// hears the saved settings, so the page's previews can use them.
 export default function RetentionSettings({ onChange }) {
-  const [desiredRetention, setDesiredRetention] = useState(null)
+  const [settings, setSettings] = useState(null)
+  const desiredRetention = settings?.desiredRetention ?? null
   const [status, setStatus] = useState('') // '' | 'saving' | 'saved' | error message
 
   useEffect(() => {
     let cancelled = false
 
     getSettings()
-      .then((settings) => {
-        if (!cancelled) setDesiredRetention(settings.desiredRetention)
+      .then((loaded) => {
+        if (!cancelled) setSettings(loaded)
       })
       .catch((err) => {
         console.error('Failed to load settings:', err)
@@ -87,23 +107,25 @@ export default function RetentionSettings({ onChange }) {
     }
   }, [])
 
-  async function changeRetention(event) {
-    const previous = desiredRetention
-    const next = Number(event.target.value)
-    setDesiredRetention(next)
+  async function save(changes) {
+    const previous = settings
+    setSettings({ ...settings, ...changes })
     setStatus('saving')
 
     try {
-      const saved = await updateSettings({ desiredRetention: next })
-      setDesiredRetention(saved.desiredRetention)
-      onChange?.(saved.desiredRetention)
+      const saved = await updateSettings(changes)
+      setSettings(saved)
+      onChange?.(saved)
       setStatus('saved')
     } catch (err) {
       console.error('Failed to save settings:', err)
-      setDesiredRetention(previous)
+      setSettings(previous)
       setStatus(err.message)
     }
   }
+
+  const changeRetention = (event) => save({ desiredRetention: Number(event.target.value) })
+  const changePersonal = (event) => save({ personalSchedule: event.target.checked })
 
   return (
     <section className="flashcards-panel retention-settings" aria-labelledby="retention-settings-title">
@@ -152,6 +174,28 @@ export default function RetentionSettings({ onChange }) {
           ) : (
             <p className="setting-option-help">Loading…</p>
           )}
+        </div>
+
+        <div className="setting-option">
+          <h3>
+            <label className="setting-checkbox" htmlFor="personal-schedule">
+              <input
+                id="personal-schedule"
+                type="checkbox"
+                checked={settings?.personalSchedule ?? true}
+                onChange={changePersonal}
+                disabled={settings === null || status === 'saving'}
+              />
+              Adapt to how fast I forget
+            </label>
+          </h3>
+          <p className="setting-option-help">
+            Everyone forgets at a different rate. With this on, Yomu learns yours
+            from your reviews and stretches or shortens your intervals so you
+            really do remember about {desiredRetention !== null ? percent(desiredRetention) : 'your target'} of
+            cards. It keeps learning while this is off.
+          </p>
+          {settings && <p className="setting-option-help">{memorySummary(settings)}</p>}
         </div>
       </div>
     </section>

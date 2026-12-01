@@ -18,8 +18,8 @@ import {
   pickNextCard,
   pickRandomCard,
   RECENT_BUFFER_SIZE,
-  reviewCard,
 } from '../../../shared/srs.js'
+import { defaultMemory, scheduleReview } from '../../../shared/personalSchedule.js'
 import TopBar, { TopBarButton } from '../TopBar.jsx'
 import ActivityCharts from './ActivityCharts.jsx'
 import PremadeDecks from './PremadeDecks.jsx'
@@ -731,6 +731,17 @@ export default function Flashcards({ onBack }) {
   // The learner's target recall, from Settings. Only used for local
   // scheduling and previews; the server reads its own saved copy.
   const [desiredRetention, setDesiredRetention] = useState(DEFAULT_RETENTION)
+  // Adaptive scheduling (shared/personalSchedule.js): whether it's on, and
+  // what's been learned about how fast you forget. Kept up to date locally
+  // after each review, like the cards, so previews match the server.
+  const [scheduleSettings, setScheduleSettings] = useState({
+    personalSchedule: true,
+    memory: defaultMemory(),
+  })
+  const applySettings = useCallback((settings) => {
+    setDesiredRetention(settings.desiredRetention)
+    setScheduleSettings({ personalSchedule: settings.personalSchedule, memory: settings.memory })
+  }, [])
   // When the current practice card was shown, to time each answer
   const cardShownAt = useRef(0)
   // Settles once every review sent so far has been saved (or failed)
@@ -795,7 +806,7 @@ export default function Flashcards({ onBack }) {
     // premade decks; the server schedules your cards with the saved value.
     getSettings()
       .then((settings) => {
-        if (!cancelled) setDesiredRetention(settings.desiredRetention)
+        if (!cancelled) applySettings(settings)
       })
       .catch((err) => console.error('Failed to load settings:', err))
 
@@ -810,7 +821,7 @@ export default function Flashcards({ onBack }) {
     return () => {
       cancelled = true
     }
-  }, [practicing])
+  }, [practicing, applySettings])
 
   const currentPracticeId = practice?.currentId
   const practiceReviewed = practice?.reviewed
@@ -996,7 +1007,15 @@ export default function Flashcards({ onBack }) {
 
       const { srsGrade } = PRACTICE_GRADES.find((option) => option.grade === grade)
       const now = new Date()
-      const schedule = reviewCard(card, srsGrade, now, { desiredRetention })
+      // Premade deck reviews aren't saved, so the server doesn't learn from them
+      const { schedule, memory } = scheduleReview(
+        card,
+        srsGrade,
+        now,
+        { desiredRetention, ...scheduleSettings },
+        { learn: !isDeck }
+      )
+      if (!isDeck) setScheduleSettings((current) => ({ ...current, memory }))
       const nextCards = list.map((candidate) =>
         candidate.id === card.id ? { ...candidate, ...schedule } : candidate
       )
@@ -1065,7 +1084,7 @@ export default function Flashcards({ onBack }) {
           setPracticeSaveError(true)
         })
     },
-    [cards, desiredRetention, practice]
+    [cards, desiredRetention, practice, scheduleSettings]
   )
 
   function exitPractice() {
@@ -1340,8 +1359,13 @@ export default function Flashcards({ onBack }) {
                   <div className="anki-grade-col" key={grade}>
                     <span className="anki-grade-interval">
                       {formatIntervalPreview(
-                        reviewCard(card, srsGrade, new Date(), { desiredRetention })
-                          .intervalDays
+                        scheduleReview(
+                          card,
+                          srsGrade,
+                          new Date(),
+                          { desiredRetention, ...scheduleSettings },
+                          { learn: !isDeck }
+                        ).schedule.intervalDays
                       )}
                     </span>
                     <button
@@ -1546,7 +1570,7 @@ export default function Flashcards({ onBack }) {
             </div>
           </section>
 
-          <RetentionSettings onChange={setDesiredRetention} />
+          <RetentionSettings onChange={applySettings} />
         </main>
       </div>
     )

@@ -68,3 +68,33 @@ def test_settings_without_data_stay_at_the_prior():
     belief = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled)
     assert belief.mean[1:] == pytest.approx([0, 0, 0])
     assert belief.sd[1:] == pytest.approx(personal.prior().sd[1:])
+
+
+@pytest.mark.skipif(__import__('shutil').which('node') is None, reason='needs Node.js')
+def test_the_apps_update_matches_this_one():
+    import json
+    import subprocess
+    from pathlib import Path
+
+    rng = np.random.default_rng(5)
+    n = 200
+    z = np.column_stack([np.ones(n), rng.normal(0, 1, (n, 3))])
+    stability = np.exp(rng.normal(2, 1, n))
+    elapsed = np.maximum(1, stability * np.exp(rng.normal(0, 0.7, n)))
+    recalled = rng.random(n) < 0.85
+
+    belief = personal.prior(np.zeros(4), [1.7, 0.3, 0.3, 0.3])
+    belief = personal.adapt(belief, z, elapsed, np.log(stability), DECAY, recalled, drift=0.03)
+
+    module = (Path(__file__).parents[2] / 'shared' / 'personalSchedule.js').as_uri()
+    script = f"""
+    import {{ defaultMemory, updateMemory }} from '{module}'
+    const [z, stability, elapsed, recalled] = {json.dumps([z.tolist(), stability.tolist(), elapsed.tolist(), recalled.tolist()])}
+    let memory = defaultMemory()
+    for (let i = 0; i < z.length; i++) memory = updateMemory(memory, z[i], stability[i], elapsed[i], recalled[i])
+    console.log(JSON.stringify(memory))
+    """
+    result = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True, check=True)
+    memory = json.loads(result.stdout)
+    assert memory['mean'] == pytest.approx(belief.mean.tolist(), abs=1e-9)
+    assert np.sqrt(np.diag(memory['covariance'])) == pytest.approx(belief.sd, abs=1e-9)

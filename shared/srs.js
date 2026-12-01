@@ -115,11 +115,16 @@ const intervalFor = (stability, desiredRetention) =>
 // Returns the card's new schedule fields. `now` is a parameter instead of
 // Date.now() so tests can use fixed times.
 //   desiredRetention -- the learner's target recall, see DEFAULT_RETENTION
+//   personalOffset   -- how much longer (positive) or shorter this learner
+//                       remembers this card than FSRS's defaults assume, as
+//                       a shift in log stability (see personalSchedule.js).
+//                       It stretches or shrinks the interval only; the
+//                       saved stability stays FSRS's own.
 export function reviewCard(
   card,
   grade,
   now = new Date(),
-  { desiredRetention = DEFAULT_RETENTION } = {}
+  { desiredRetention = DEFAULT_RETENTION, personalOffset = 0 } = {}
 ) {
   if (!GRADES.includes(grade)) {
     throw new Error(`Unknown grade: ${grade}`)
@@ -157,7 +162,9 @@ export function reviewCard(
 
   // A failed card is due again right away. The recent-cards buffer in
   // pickNextCard is what stops it from repeating back to back.
-  const intervalDays = grade === 'fail' ? 0 : intervalFor(stability, desiredRetention)
+  const offset = Number.isFinite(personalOffset) ? personalOffset : 0
+  const intervalDays =
+    grade === 'fail' ? 0 : intervalFor(stability * Math.exp(offset), desiredRetention)
 
   return {
     dueAt: new Date(reviewedAt.getTime() + intervalDays * DAY_MS).toISOString(),

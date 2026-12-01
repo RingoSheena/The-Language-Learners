@@ -201,7 +201,7 @@ nav.toc { display: none; }
     <p class="readout" id="timeline-state"></p>
     <figcaption>The same formulas as Yomu's <code>shared/srs.js</code>, with its default settings and a 90% target. Each review is assumed to happen on the day it's due.</figcaption>
   </figure>
-  <p>FSRS's formulas contain 21 numbers, its <strong>parameters</strong>, that control how fast stability grows and shrinks. Their default values were fit to millions of reviews. Every Yomu learner gets those same 21 numbers.</p>
+  <p>FSRS's formulas contain 21 numbers, its <strong>parameters</strong>, that control how fast stability grows and shrinks. Their default values were fit to millions of reviews. Until this project, every Yomu learner got those same 21 numbers.</p>
 </section>
 
 <section id="people">
@@ -315,6 +315,7 @@ nav.toc { display: none; }
   <div class="table-wrap"><table id="results-table"></table></div>
   <p class="keyline" id="results-keyline"></p>
   <p>Two findings stand out. Live personal settings are the big win, at every amount of history. And once both have them, the neural network is no better than plain FSRS (the two live lines nearly touch). At this data size, the improvement comes from adapting to the person, not from a fancier model of memory.</p>
+  <p>That's what Yomu now does. Cards are still scheduled with FSRS, and each learner's personal settings are updated after every review and stretch or shrink their intervals. It's on by default, under <strong>Adapt to how fast I forget</strong> in the flashcard settings, which also shows what it has learned about you.</p>
 </section>
 
 <section id="who">
@@ -867,7 +868,7 @@ function drawWorkload(data) {
   const r = wl.results[wlLearner];
   const base = r['fsrs-default'], live = r['fsrs-live'];
   const dRev = live.reviews - base.reviews, dKnown = live.known_at_end - base.known_at_end;
-  $('wl-summary').innerHTML = `<strong>${wlLearner}:</strong> compared with Yomu today, live settings ${dRev < 0 ? `<strong>save ${Math.round(-dRev).toLocaleString()} reviews</strong> (${pct(-dRev / base.reviews)})` : `<strong>cost ${Math.round(dRev).toLocaleString()} more reviews</strong> (${pct(dRev / base.reviews)})`} and the learner ends up knowing <strong>${dKnown >= 0 ? Math.round(dKnown) + ' more' : Math.round(-dKnown) + ' fewer'} words</strong> (${Math.round(live.known_at_end).toLocaleString()} vs ${Math.round(base.known_at_end).toLocaleString()}). Reviews passed: ${pct(live.pass_rate)} vs ${pct(base.pass_rate)} (target 90%).`;
+  $('wl-summary').innerHTML = `<strong>${wlLearner}:</strong> compared with plain FSRS, live settings ${dRev < 0 ? `<strong>save ${Math.round(-dRev).toLocaleString()} reviews</strong> (${pct(-dRev / base.reviews)})` : `<strong>cost ${Math.round(dRev).toLocaleString()} more reviews</strong> (${pct(dRev / base.reviews)})`} and the learner ends up knowing <strong>${dKnown >= 0 ? Math.round(dKnown) + ' more' : Math.round(-dKnown) + ' fewer'} words</strong> (${Math.round(live.known_at_end).toLocaleString()} vs ${Math.round(base.known_at_end).toLocaleString()}). Reviews passed: ${pct(live.pass_rate)} vs ${pct(base.pass_rate)} (target 90%).`;
   $('wl-cap').textContent = `Averages over ${wl.seeds} simulated learners of each kind. Even the oracle passes fewer than 90% of reviews for fast forgetters, because a forgotten card always waits at least a day and some of it fades even in that time.`;
 
   const panel = (container, key, label, fmtV) => {
@@ -890,7 +891,7 @@ function drawWorkload(data) {
   panel($('c-wl-known'), 'known_at_end', 'Words recalled on day 180 (of 1,800)', (v) => Math.round(v).toLocaleString());
 
   const t = $('wl-table');
-  t.innerHTML = `<thead><tr><th>Learner</th><th>Reviews today</th><th>Reviews, live</th><th>Change</th><th>Words known today</th><th>Words known, live</th></tr></thead><tbody>` +
+  t.innerHTML = `<thead><tr><th>Learner</th><th>Reviews, plain FSRS</th><th>Reviews, live</th><th>Change</th><th>Words known, plain FSRS</th><th>Words known, live</th></tr></thead><tbody>` +
     learners.map((l) => {
       const b = wl.results[l]['fsrs-default'], v = wl.results[l]['fsrs-live'];
       const ch = (v.reviews - b.reviews) / b.reviews;

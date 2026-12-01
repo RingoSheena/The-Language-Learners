@@ -8,7 +8,7 @@ the next WINDOW. Card histories inside the window still count (a card's
 earlier reviews are what any scheduler would know), but no model's
 settings change during it.
 
-  fsrs-default   -- FSRS-6 with its default parameters, what Yomu does today
+  fsrs-default   -- FSRS-6 with its default parameters, what Yomu did before adaptive scheduling
   fsrs-refit     -- FSRS-6 refit to the first N reviews, like Anki's optimizer
   population     -- the trained model with no personal settings
   personalized   -- the trained model with settings adapted on the first N
@@ -157,7 +157,7 @@ def bootstrap_difference(a, b, weights, rng, rounds=2000):
     return float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))
 
 
-def summarize(per_learner, rng):
+def summarize(per_learner, rng, reference='personalized'):
     """Per checkpoint and model: review-weighted mean log loss and RMSE
     (bins), mean AUC, and how personalized compares with each other model."""
     summary = {}
@@ -176,24 +176,24 @@ def summarize(per_learner, rng):
                 'rmse_bins': mean('rmse_bins'),
                 'auc': float(np.nanmean([s['auc'] for s in scores[m]])),
             }
-            if m != 'personalized':
-                mine = [s['log_loss'] for s in scores['personalized']]
+            if m != reference:
+                mine = [s['log_loss'] for s in scores[reference]]
                 theirs = [s['log_loss'] for s in scores[m]]
-                table[m]['personalized_minus_this'] = bootstrap_difference(mine, theirs, weights, rng)
-                table[m]['personalized_wins'] = float(np.mean(np.array(mine) < np.array(theirs)))
-        summary[n] = {'learners': len(rows), 'reviews': int(sum(weights)), 'models': table}
+                table[m]['reference_minus_this'] = bootstrap_difference(mine, theirs, weights, rng)
+                table[m]['reference_wins'] = float(np.mean(np.array(mine) < np.array(theirs)))
+        summary[n] = {'learners': len(rows), 'reviews': int(sum(weights)), 'reference': reference, 'models': table}
     return summary
 
 
 def print_summary(summary):
     for n, result in summary.items():
         print(f'\nAfter {n} reviews ({result["learners"]} learners, {result["reviews"]} scored reviews)')
-        print(f'  {"model":<30} {"log loss":>9} {"RMSE(bins)":>11} {"AUC":>7}   personalized vs this (log loss, 95% CI)')
+        print(f'  {"model":<30} {"log loss":>9} {"RMSE(bins)":>11} {"AUC":>7}   {result["reference"]} minus this (log loss, 95% CI)')
         for m, s in result['models'].items():
             versus = ''
-            if 'personalized_minus_this' in s:
-                low, high = s['personalized_minus_this']
-                versus = f'   {low:+.4f} .. {high:+.4f}, better for {s["personalized_wins"]:.0%} of learners'
+            if 'reference_minus_this' in s:
+                low, high = s['reference_minus_this']
+                versus = f'   {low:+.4f} .. {high:+.4f}, better for {s["reference_wins"]:.0%} of learners'
             print(f'  {m:<30} {s["log_loss"]:>9.4f} {s["rmse_bins"]:>11.4f} {s["auc"]:>7.4f}{versus}')
 
 
@@ -207,6 +207,11 @@ def main():
                         help='another trained model to compare, e.g. "no answer time=runs/anki/no-time.pt"')
     parser.add_argument('--workers', type=int, default=6,
                         help='learners evaluated in parallel')
+    parser.add_argument('--unseen', type=int,
+                        help='score this many learners after the ones the model was split from, '
+                             'none of which it trained or tuned on')
+    parser.add_argument('--reference', default='personalized',
+                        help='the model every other one is compared with, e.g. "fsrs-default (live)"')
     parser.add_argument('--out', help='where to save the results as JSON')
     args = parser.parse_args()
 
@@ -223,7 +228,10 @@ def main():
     # Learners from another source than the model's training data (like
     # your own collection) were never trained on, so all of them are test
     # learners.
-    if data == saved['data']:
+    if args.unseen:
+        used = len(ids)
+        test_ids = open_source(data)[0][used:used + args.unseen]
+    elif data == saved['data']:
         _, _, test_ids = split_users(ids, seed=seed)
     else:
         test_ids = ids
@@ -237,7 +245,7 @@ def main():
             print(f'\r{len(per_learner)}/{len(test_ids)} learners ({time.time() - start:.0f}s)', end='', flush=True)
     print()
 
-    summary = summarize(per_learner, np.random.default_rng(0))
+    summary = summarize(per_learner, np.random.default_rng(0), args.reference)
     print_summary(summary)
     out = args.out or os.path.join(os.path.dirname(args.model) or '.', 'evaluation.json')
     with open(out, 'w') as f:

@@ -5,7 +5,7 @@ scheduled one way, so we never see what a different schedule would have
 cost them. So this simulates learners whose memory we know, and lets each
 scheduler run them for the same days:
 
-  fsrs-default  -- FSRS-6's default settings, what Yomu does today
+  fsrs-default  -- FSRS-6's default settings, what Yomu did before adaptive scheduling
   fsrs-refit    -- refit to the learner's reviews every 30 days, like
                    Anki's optimizer
   fsrs-live     -- the default settings plus live personal settings

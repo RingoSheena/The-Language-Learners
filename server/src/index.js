@@ -16,7 +16,8 @@ import { loadSenseModel, scoreSenses, SENSE_RANKING_ENABLED } from './senseEmbed
 import { cardRank } from './frequency.js'
 import { EPUB_TOO_LARGE_MESSAGE, MAX_EPUB_SIZE_BYTES } from '../../shared/epubUpload.js'
 import { isValidTimeZone } from '../../shared/practiceDay.js'
-import { GRADES, isValidRetention, reviewCard } from '../../shared/srs.js'
+import { GRADES, isValidRetention } from '../../shared/srs.js'
+import { readMemory, scheduleReview } from '../../shared/personalSchedule.js'
 
 const app = express()
 const port = process.env.PORT || 3001
@@ -315,7 +316,11 @@ app.get('/api/me', requireUser, (req, res) => {
   res.json({ user: req.user })
 })
 
-const SETTINGS_FIELDS = { desiredRetention: true }
+const SETTINGS_FIELDS = { desiredRetention: true, personalSchedule: true, memory: true }
+
+// Settings as the client sees them: memory is what's been learned about how
+// fast this learner forgets (the prior until their first review that counts)
+const settingsResponse = (settings) => ({ ...settings, memory: readMemory(settings.memory) })
 
 // The logged-in user's settings. Saved on the account, not in the browser,
 // because the server schedules flashcards with them.
@@ -330,28 +335,42 @@ app.get('/api/settings', requireUser, async (req, res) => {
       return res.status(404).json({ error: 'Account not found.' })
     }
 
-    res.json(settings)
+    res.json(settingsResponse(settings))
   } catch (error) {
     console.error('Unable to load settings:', error)
     res.status(500).json({ error: 'Your settings could not be loaded.' })
   }
 })
 
+// Changes any of { desiredRetention, personalSchedule } the client sends
 app.patch('/api/settings', requireUser, async (req, res) => {
   try {
-    const { desiredRetention } = req.body ?? {}
+    const { desiredRetention, personalSchedule } = req.body ?? {}
+    const data = {}
 
-    if (!isValidRetention(desiredRetention)) {
-      return res.status(400).json({ error: 'Target recall must be between 70% and 97%.' })
+    if (desiredRetention !== undefined) {
+      if (!isValidRetention(desiredRetention)) {
+        return res.status(400).json({ error: 'Target recall must be between 70% and 97%.' })
+      }
+      data.desiredRetention = desiredRetention
+    }
+    if (personalSchedule !== undefined) {
+      if (typeof personalSchedule !== 'boolean') {
+        return res.status(400).json({ error: 'Adaptive scheduling must be on or off.' })
+      }
+      data.personalSchedule = personalSchedule
+    }
+    if (Object.keys(data).length === 0) {
+      return res.status(400).json({ error: 'There are no settings to change.' })
     }
 
     const settings = await prisma.user.update({
       where: { id: req.user.id },
-      data: { desiredRetention },
+      data,
       select: SETTINGS_FIELDS,
     })
 
-    res.json(settings)
+    res.json(settingsResponse(settings))
   } catch (error) {
     console.error('Unable to save settings:', error)
     res.status(500).json({ error: 'Your settings could not be saved.' })
@@ -904,6 +923,10 @@ function readReviewDuration(durationMs) {
 // target recall, with the same shared/srs.js the client uses for its
 // interval previews. Each review is
 // also logged for practice stats.
+//
+// The review also updates what's known about how fast this learner forgets
+// (shared/personalSchedule.js), and, when adaptive scheduling is on, that
+// stretches or shrinks the new interval.
 app.post('/api/flashcards/:id/review', requireUser, async (req, res) => {
   try {
     const { grade } = req.body ?? {}
@@ -929,13 +952,18 @@ app.post('/api/flashcards/:id/review', requireUser, async (req, res) => {
     }
 
     const now = new Date()
-    const schedule = reviewCard(card, grade, now, user)
+    const { schedule, memory } = scheduleReview(withFrequency([card])[0], grade, now, user)
 
     const [flashcard] = await prisma.$transaction([
       prisma.flashcard.update({
         where: { id: card.id },
         data: schedule,
         select: FLASHCARD_FIELDS,
+      }),
+      prisma.user.update({
+        where: { id: req.user.id },
+        data: { memory },
+        select: { id: true },
       }),
       prisma.reviewLog.create({
         data: {

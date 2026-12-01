@@ -19,6 +19,13 @@ Japanese Reading & Flashcard Suite
 - The **Flashcards** page shows your practice stats: streak (days in a row with at least one review), cards reviewed and time spent today, a 7-day daily average, retention (how often you pass cards you know well), cards due soon, a new/learning/young/mature breakdown, and a year-long heatmap of reviews per day. A day ends at 4am local time, and each answer counts for at most 60 seconds.
 - The **Browse** table shows each card's word frequency (its JPDB rank, lower is more common), review count, pass rate, and average answer time. Cards failed 8 or more times are marked **Leech**; click it to reword the card.
 
+## Adaptive scheduling
+
+- Cards are scheduled with FSRS-6 (`shared/srs.js`), which uses the same 21 settings for everyone. On top of that, Yomu learns how fast *you* forget from your own reviews and stretches or shortens your intervals to match, so you really do remember about your target share of cards. This is **Adapt to how fast I forget** under the flashcard settings, and it's on by default.
+- What it learns is a few personal settings: how fast you forget overall, and how much rare, long and kanji-heavy words cost you. Each review of a card you've seen before on an earlier day updates them a little, the way a Kalman filter tracks something from noisy measurements (`shared/personalSchedule.js`). They start at the average learner and become more certain as reviews add up, though they never stop adapting, so the schedule follows you if you get better or worse. The settings panel shows what it has learned so far.
+- It keeps learning while it's turned off, so turning it on takes effect right away. A card's own FSRS state is never changed; only the interval is. Premade deck reviews aren't saved, so they don't teach it anything.
+- On 100 held-out Anki learners, this cut prediction error by about 8% compared with refitting FSRS to each learner (what Anki's optimizer does), and by about 19% after only 50 reviews. The research code, results, and a plain-language explainer are in [ml/](ml/README.md).
+
 ## Dictionary
 
 - Holding the definition hotkey over a word in the reader looks it up in [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project), the full English edition (over 200,000 entries). Conjugated words are traced back to their dictionary form, and a conjugation only matches words of the right part of speech.
@@ -36,8 +43,8 @@ Run `npm test`, `npm run lint`, and `npm run build` from `client/` to check the 
 
 - `client/` — React + Vite frontend
 - `server/` — Node.js + Express API, Prisma ORM, SQLite
-- `shared/` — code used by both, currently the spaced-repetition scheduler (`srs.js`)
-- `ml/` — Python research code for a personalized recall model, trained on public review data and evaluated against FSRS-6 (see [ml/README.md](ml/README.md))
+- `shared/` — code used by both, currently the spaced-repetition scheduler (`srs.js`) and adaptive scheduling (`personalSchedule.js`)
+- `ml/` — Python research code behind adaptive scheduling: models trained on public review data and evaluated against FSRS-6 (see [ml/README.md](ml/README.md))
 
 ## Getting started
 
