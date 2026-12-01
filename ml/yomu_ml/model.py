@@ -23,19 +23,20 @@ from torch import nn
 INPUT_SIZE = 2 + 4 + 1 + 3 + 1
 
 
-def step_inputs(cards):
-    """[n_cards, length, INPUT_SIZE] inputs for the GRU."""
+def step_inputs(cards, answer_time=True):
+    """[n_cards, length, INPUT_SIZE] inputs for the GRU. answer_time=False
+    zeroes the answer times (an ablation)."""
     n_cards, length = cards.rating.shape
     first = torch.zeros(n_cards, length, device=cards.rating.device)
     first[:, 0] = 1
     grade = nn.functional.one_hot(cards.rating.clamp(1, 4) - 1, 4).float()
-    answer_time = torch.log1p(cards.duration) / math.log(61)
+    seconds = torch.log1p(cards.duration) / math.log(61) * answer_time
     words = torch.cat([cards.words, cards.words_known.float()[:, None]], dim=1)
     return torch.cat([
         torch.log1p(cards.elapsed * (1 - first))[..., None],
         first[..., None],
         grade,
-        answer_time[..., None],
+        seconds[..., None],
         words[:, None, :].expand(-1, length, -1),
     ], dim=-1) * cards.mask[..., None]
 
@@ -46,9 +47,10 @@ def forgetting_curve(elapsed, log_stability, decay):
 
 
 class RecallModel(nn.Module):
-    def __init__(self, hidden_size=32):
+    def __init__(self, hidden_size=32, answer_time=True):
         super().__init__()
         self.hidden_size = hidden_size
+        self.answer_time = answer_time
         self.gru = nn.GRU(INPUT_SIZE, hidden_size, batch_first=True)
         self.head = nn.Sequential(nn.Linear(hidden_size, hidden_size), nn.SiLU(), nn.Linear(hidden_size, 1))
         # FSRS-6's default decay, learned from there
@@ -62,7 +64,7 @@ class RecallModel(nn.Module):
         """log S before each review: [n_cards, length]. A card's first review
         has no memory to go on, so its entry is a meaningless 0 (not NaN,
         which would poison the gradients of the reviews around it)."""
-        out, _ = self.gru(step_inputs(cards))
+        out, _ = self.gru(step_inputs(cards, self.answer_time))
         after = self.head(out).squeeze(-1)
         # S after review j is what review j+1 is predicted from
         return torch.cat([torch.zeros_like(after[:, :1]), after[:, :-1]], dim=1)
@@ -76,7 +78,38 @@ class RecallModel(nn.Module):
         return forgetting_curve(cards.elapsed, log_s, self.decay)
 
     def config(self):
-        return {'hidden_size': self.hidden_size}
+        return {'arch': 'gru', 'hidden_size': self.hidden_size, 'answer_time': self.answer_time}
+
+
+class LogisticModel(RecallModel):
+    """The ablation without a neural network: log S is a weighted sum of
+    simple counts so far (reviews, passes, lapses), the last grade, interval
+    and answer time, and the word features, like half-life regression
+    (Settles & Meeder, 2016). Same curve and interface as RecallModel."""
+
+    def __init__(self, answer_time=True, **_):
+        nn.Module.__init__(self)
+        self.answer_time = answer_time
+        self.linear = nn.Linear(INPUT_SIZE + 3, 1)
+        self.log_decay = nn.Parameter(torch.tensor(math.log(0.1542)))
+
+    def log_stability(self, cards):
+        inputs = step_inputs(cards, self.answer_time)
+        mask = cards.mask.float()
+        passed = (cards.rating > 1).float() * mask
+        counts = torch.stack([
+            torch.log1p(mask.cumsum(1)),
+            torch.log1p(passed.cumsum(1)),
+            torch.log1p((mask - passed).cumsum(1)),
+        ], dim=-1)
+        after = self.linear(torch.cat([inputs, counts], dim=-1)).squeeze(-1)
+        return torch.cat([torch.zeros_like(after[:, :1]), after[:, :-1]], dim=1)
+
+    def config(self):
+        return {'arch': 'logistic', 'answer_time': self.answer_time}
+
+
+ARCHITECTURES = {'gru': RecallModel, 'logistic': LogisticModel}
 
 
 @torch.no_grad()
@@ -111,7 +144,8 @@ def save(model, path, prior_mean, prior_sd, extra=None):
 
 def load(path, device='cpu'):
     saved = torch.load(path, map_location=device)
-    model = RecallModel(**saved['config']).to(device)
+    config = dict(saved['config'])
+    model = ARCHITECTURES[config.pop('arch', 'gru')](**config).to(device)
     model.load_state_dict(saved['state'])
     model.eval()
     return model, saved

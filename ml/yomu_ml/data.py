@@ -1,6 +1,7 @@
 """Review histories: loading them, cleaning them, and turning them into tensors.
 
-Every source (the Anki dataset, Yomu's own database, the simulator) is
+Every source (the Anki dataset, a learner's own Anki collection, the
+simulator) is
 turned into a Learner: one learner's reviews in the order they happened,
 plus what's known about each card's word.
 
@@ -76,10 +77,11 @@ def word_features(words, card_ids):
     found = words.reindex(card_ids)
     known = found['length'].notna().to_numpy()
     rank = found['freq_rank'].fillna(UNRANKED).astype(float).clip(lower=1)
+    # Clipped so a whole sentence on a card doesn't count as a 14-character word
     features = np.stack([
         (np.log10(rank) - 4.0) / 1.0,
-        (found['length'].astype(float) - 2.5) / 1.5,
-        (found['kanji'].astype(float) - 1.0) / 1.0,
+        (found['length'].astype(float).clip(upper=8) - 2.5) / 1.5,
+        (found['kanji'].astype(float).clip(upper=5) - 1.0) / 1.0,
     ], axis=1)
     features[~known] = 0
     return features.astype(np.float32), known
@@ -204,6 +206,7 @@ def open_source(spec, max_users=None):
     """The learners a training or evaluation run reads, as (ids, load):
       synthetic[:N]  -- N simulated learners (default 60), see synthetic.py
       anki:DIR       -- a local copy of anki-revlogs-10k
+      collection:FILE -- one learner's own Anki collection (collection.anki2)
     max_users keeps the first that many, so runs on a laptop stay small."""
     if spec.startswith('synthetic'):
         from . import synthetic
@@ -217,6 +220,10 @@ def open_source(spec, max_users=None):
         if not ids:
             raise FileNotFoundError(f'No anki-revlogs-10k users under {root}/revlogs')
         return ids, lambda user_id: load_anki_user(root, user_id)
+    if spec.startswith('collection:'):
+        from .anki_collection import load_collection
+        path = spec.partition(':')[2]
+        return ['personal'], lambda user_id: load_collection(path)
     raise ValueError(f'Unknown data source: {spec}')
 
 

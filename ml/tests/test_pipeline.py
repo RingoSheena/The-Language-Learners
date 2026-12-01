@@ -22,8 +22,26 @@ def test_train_then_evaluate():
     assert len(mean) == len(sd) == len(personal.SETTINGS)
 
     prior = personal.prior(mean, sd)
-    results = [evaluate_learner(model, prior, l, checkpoints=(50, 200), window=200) for l in learners[3:]]
+    results = [evaluate_learner({'': (model, prior)}, l, checkpoints=(50, 200), window=200) for l in learners[3:]]
     summary = summarize(results, np.random.default_rng(0))
     for n in (50, 200):
         for scores in summary[n]['models'].values():
             assert 0 < scores['log_loss'] < 1
+
+
+def test_ablations_train_and_load(tmp_path):
+    from yomu_ml.model import LogisticModel, load, save
+    learners = synthetic.simulate(2, seed=4, days=30)
+    cards = concat_cards([card_tensors(l.reviews, l.words, 32) for l in learners])
+    for model in (LogisticModel(), RecallModel(8, answer_time=False)):
+        assert np.isfinite(train_population(model, cards, cards, epochs=1, batch_size=256, lr=1e-2, device='cpu'))
+        save(model, tmp_path / 'm.pt', [0] * 4, [1] * 4)
+        loaded, _ = load(tmp_path / 'm.pt')
+        assert type(loaded) is type(model)
+        assert torch.allclose(loaded(cards).nan_to_num(), model(cards).nan_to_num())
+
+    # Without answer times, changing them changes nothing
+    no_time = RecallModel(8, answer_time=False)
+    faster = card_tensors(learners[0].reviews.assign(duration_ms=500.0), learners[0].words)
+    slower = card_tensors(learners[0].reviews.assign(duration_ms=30_000.0), learners[0].words)
+    assert torch.equal(no_time.log_stability(faster), no_time.log_stability(slower))

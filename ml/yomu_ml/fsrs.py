@@ -88,6 +88,17 @@ def predict_recall(w, cards):
     Returns an [n_cards, length] tensor. A card's first review has nothing
     to predict from, so its entry is NaN.
     """
+    return run(w, cards)[0]
+
+
+def stability_before(w, cards):
+    """FSRS's stability before every review, [n_cards, length], NaN at each
+    card's first. Used as a base the word model can adjust."""
+    return run(w, cards)[1]
+
+
+def run(w, cards):
+    """(predict_recall, stability_before)"""
     rating, elapsed, mask = cards.rating, cards.elapsed, cards.mask
     n_cards, length = rating.shape
     decay = w[20]
@@ -100,6 +111,7 @@ def predict_recall(w, cards):
     stability = w[(r0 - 1).clamp(min=0)].clamp(min=MIN_STABILITY)
     difficulty = initial_difficulty(r0.float())
     columns = [torch.full((n_cards,), float('nan'), device=rating.device)]
+    stabilities = [columns[0]]
 
     for j in range(1, length):
         active = mask[:, j]
@@ -107,6 +119,7 @@ def predict_recall(w, cards):
         t = elapsed[:, j]
         recall = (1 + factor * t / stability) ** -decay
         columns.append(torch.where(active, recall, float('nan')))
+        stabilities.append(torch.where(active, stability, float('nan')))
 
         delta = -w[6] * (r - 3)
         damped = difficulty + delta * (10 - difficulty) / 9
@@ -126,7 +139,7 @@ def predict_recall(w, cards):
         stability = torch.where(active, new_stability.clamp(min=MIN_STABILITY), stability)
         difficulty = torch.where(active, new_difficulty, difficulty)
 
-    return torch.stack(columns, dim=1)
+    return torch.stack(columns, dim=1), torch.stack(stabilities, dim=1)
 
 
 def fit_fsrs(cards, steps=150, lr=0.04, prior_weight=1.0):

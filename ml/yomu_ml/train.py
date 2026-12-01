@@ -4,6 +4,10 @@ prior from how much learners differ.
     python -m yomu_ml.train --data synthetic --out runs/model.pt
     python -m yomu_ml.train --data anki:data/anki-revlogs-10k --max-users 500
 
+Ablations, to compare with evaluate.py --ablation:
+    --arch logistic     a weighted sum of review counts instead of the GRU
+    --no-answer-time    the GRU without answer times
+
 Learners are split into train / validation / test (data.split_users, same
 seed as evaluate.py), so test learners are never trained on.
 """
@@ -17,7 +21,7 @@ import torch
 
 from . import personal
 from .data import card_tensors, concat_cards, open_source, split_users
-from .model import RecallModel, review_stream, save
+from .model import ARCHITECTURES, review_stream, save
 
 MAX_LEN = 64
 PER_CARD = {'words', 'words_known'}
@@ -116,6 +120,9 @@ def main():
     parser.add_argument('--batch-size', type=int, default=512)
     parser.add_argument('--lr', type=float, default=3e-3)
     parser.add_argument('--hidden', type=int, default=32)
+    parser.add_argument('--arch', choices=list(ARCHITECTURES), default='gru',
+                        help='logistic: the no-neural-network ablation')
+    parser.add_argument('--no-answer-time', action='store_true', help='ablation: ignore answer times')
     parser.add_argument('--seed', type=int, default=0)
     args = parser.parse_args()
 
@@ -131,7 +138,7 @@ def main():
     val_cards = to_cards([load(i) for i in val_ids])
     print(f'{int(train_cards.scored.sum())} training reviews')
 
-    model = RecallModel(args.hidden).to(device)
+    model = ARCHITECTURES[args.arch](hidden_size=args.hidden, answer_time=not args.no_answer_time).to(device)
     best = train_population(model, train_cards, val_cards, args.epochs, args.batch_size, args.lr, device, args.seed)
     prior_mean, prior_sd = learn_prior(model, train_learners)
     print('personal prior:', ', '.join(f'{n} {m:+.2f} sd {s:.2f}'

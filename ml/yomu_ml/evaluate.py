@@ -32,12 +32,15 @@ from .model import load, review_stream
 
 CHECKPOINTS = (50, 200, 1000)
 WINDOW = 500
-MODELS = ['fsrs-default', 'fsrs-refit', 'population', 'personalized']
 
 
-def evaluate_learner(model, prior, learner, checkpoints=CHECKPOINTS, window=WINDOW):
-    """{checkpoint: {model name: (predictions, outcomes, bin features)}}."""
-    decay = model.decay.item()
+def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
+    """{checkpoint: {predictions by model name, outcomes, bin features}}.
+
+    models -- {label: (trained model, personal prior)}. The main model has
+              label '' and gives 'population' and 'personalized'; others
+              (ablations) give 'population (label)' and so on.
+    """
     results = {}
     for n in checkpoints:
         reviews = learner.reviews
@@ -55,29 +58,34 @@ def evaluate_learner(model, prior, learner, checkpoints=CHECKPOINTS, window=WIND
 
         history = card_tensors(reviews.iloc[:n], learner.words)
         refit = fsrs.fit_fsrs(history)
-        stream = review_stream(model, cards)
-        before = stream['row'] < n
-        inside = (stream['row'] >= n) & (stream['row'] < n + window)
-        z = personal.setting_inputs(stream['words'], stream['known'])
-        belief = personal.adapt(prior, z[before], stream['elapsed'][before],
-                                stream['log_s'][before], decay, stream['recalled'][before])
-
         predictions = {
             'fsrs-default': at(fsrs.predict_recall(torch.tensor(fsrs.DEFAULT_W), cards)),
             'fsrs-refit': at(fsrs.predict_recall(torch.tensor(refit), cards)),
-            # The prior's mean is all zeros: no personal adjustment
-            'population': personal.predict(personal.prior(), z[inside],
-                                           stream['elapsed'][inside], stream['log_s'][inside], decay),
-            'personalized': personal.predict(belief, z[inside], stream['elapsed'][inside],
-                                             stream['log_s'][inside], decay),
         }
+        settings = {}
+        for label, (model, prior) in models.items():
+            decay = model.decay.item()
+            stream = review_stream(model, cards)
+            before = stream['row'] < n
+            inside = (stream['row'] >= n) & (stream['row'] < n + window)
+            z = personal.setting_inputs(stream['words'], stream['known'])
+            belief = personal.adapt(prior, z[before], stream['elapsed'][before],
+                                    stream['log_s'][before], decay, stream['recalled'][before])
+            suffix = f' ({label})' if label else ''
+            # The prior's mean is all zeros: no personal adjustment
+            predictions['population' + suffix] = personal.predict(
+                personal.prior(), z[inside], stream['elapsed'][inside], stream['log_s'][inside], decay)
+            predictions['personalized' + suffix] = personal.predict(
+                belief, z[inside], stream['elapsed'][inside], stream['log_s'][inside], decay)
+            settings[label] = belief.mean.tolist()
+
         chosen = reviews.iloc[rows]
         results[n] = {
             'outcomes': chosen['recalled'].to_numpy(float),
             'bins': (chosen['elapsed'].to_numpy(), chosen['n_before'].to_numpy(),
                      chosen['lapses_before'].to_numpy()),
             'predictions': predictions,
-            'settings': belief.mean.tolist(),
+            'settings': settings,
         }
     return results
 
@@ -100,9 +108,10 @@ def summarize(per_learner, rng):
         if not rows:
             continue
         weights = [len(r['outcomes']) for r in rows]
-        scores = {m: [score(r['predictions'][m], r['outcomes'], *r['bins']) for r in rows] for m in MODELS}
+        names = list(rows[0]['predictions'])
+        scores = {m: [score(r['predictions'][m], r['outcomes'], *r['bins']) for r in rows] for m in names}
         table = {}
-        for m in MODELS:
+        for m in names:
             mean = lambda key: float(np.average([s[key] for s in scores[m]], weights=weights))
             table[m] = {
                 'log_loss': mean('log_loss'),
@@ -121,13 +130,13 @@ def summarize(per_learner, rng):
 def print_summary(summary):
     for n, result in summary.items():
         print(f'\nAfter {n} reviews ({result["learners"]} learners, {result["reviews"]} scored reviews)')
-        print(f'  {"model":<14} {"log loss":>9} {"RMSE(bins)":>11} {"AUC":>7}   personalized vs this (log loss, 95% CI)')
+        print(f'  {"model":<30} {"log loss":>9} {"RMSE(bins)":>11} {"AUC":>7}   personalized vs this (log loss, 95% CI)')
         for m, s in result['models'].items():
             versus = ''
             if 'personalized_minus_this' in s:
                 low, high = s['personalized_minus_this']
                 versus = f'   {low:+.4f} .. {high:+.4f}, better for {s["personalized_wins"]:.0%} of learners'
-            print(f'  {m:<14} {s["log_loss"]:>9.4f} {s["rmse_bins"]:>11.4f} {s["auc"]:>7.4f}{versus}')
+            print(f'  {m:<30} {s["log_loss"]:>9.4f} {s["rmse_bins"]:>11.4f} {s["auc"]:>7.4f}{versus}')
 
 
 def main():
@@ -136,6 +145,8 @@ def main():
     parser.add_argument('--data')
     parser.add_argument('--max-users', type=int)
     parser.add_argument('--seed', type=int)
+    parser.add_argument('--ablation', action='append', default=[], metavar='LABEL=PATH',
+                        help='another trained model to compare, e.g. "no answer time=runs/anki/no-time.pt"')
     parser.add_argument('--out', help='where to save the results as JSON')
     args = parser.parse_args()
 
@@ -143,14 +154,24 @@ def main():
     data = args.data or saved['data']
     max_users = args.max_users if args.max_users is not None else saved.get('max_users')
     seed = args.seed if args.seed is not None else saved.get('seed', 0)
-    prior = personal.prior(saved['prior_mean'], saved['prior_sd'])
+    models = {'': (model, personal.prior(saved['prior_mean'], saved['prior_sd']))}
+    for spec in args.ablation:
+        label, _, path = spec.partition('=')
+        other, other_saved = load(path)
+        models[label] = (other, personal.prior(other_saved['prior_mean'], other_saved['prior_sd']))
 
     ids, load_learner = open_source(data, max_users)
-    _, _, test_ids = split_users(ids, seed=seed)
+    # Learners from another source than the model's training data (like
+    # your own collection) were never trained on, so all of them are test
+    # learners.
+    if data == saved['data']:
+        _, _, test_ids = split_users(ids, seed=seed)
+    else:
+        test_ids = ids
     start = time.time()
     per_learner = []
     for i, user_id in enumerate(test_ids):
-        per_learner.append(evaluate_learner(model, prior, load_learner(user_id)))
+        per_learner.append(evaluate_learner(models, load_learner(user_id)))
         print(f'\r{i + 1}/{len(test_ids)} learners ({time.time() - start:.0f}s)', end='', flush=True)
     print()
 
@@ -158,7 +179,7 @@ def main():
     print_summary(summary)
     out = args.out or os.path.join(os.path.dirname(args.model) or '.', 'evaluation.json')
     with open(out, 'w') as f:
-        json.dump({'model': args.model, 'data': data, 'checkpoints': summary}, f, indent=2)
+        json.dump({'model': args.model, 'ablations': args.ablation, 'data': data, 'checkpoints': summary}, f, indent=2)
     print(f'\nsaved {out}')
 
 

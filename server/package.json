@@ -12,7 +12,8 @@
     "seed:demo": "node scripts/seedDemo.js",
     "dictionary": "node scripts/import-jmdict.js",
     "eval:senses": "node scripts/evalSenses.js",
-    "label:senses": "node scripts/labelSenses.js"
+    "label:senses": "node scripts/labelSenses.js",
+    "embed:words": "node scripts/embedWords.js"
   },
   "keywords": [],
   "author": "",

@@ -42,7 +42,9 @@ export function loadSenseModel() {
   return extractor
 }
 
-async function embed(texts) {
+// Normalized embeddings, one array of floats per text. Also used by
+// scripts/embedWords.js for the recall model's word features (ml/).
+export async function embed(texts) {
   const model = await loadSenseModel()
   const output = await model(texts, { pooling: 'mean', normalize: true })
   return output.tolist()
