@@ -329,7 +329,7 @@ nav.toc { display: none; }
     <figcaption>x: the learner's pass rate over the reviews the methods learned from. Values are clipped to ±0.4 so outliers stay on the chart; the tooltip shows the true value.</figcaption>
   </figure>
   <div class="verdicts">
-    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>After 200 reviews, live settings beat refitting for 78 of 100 learners. The gain is biggest for learners far from 90%, people who fail a lot or almost never fail: an average change of −0.087, against −0.049 for learners near 90%.</p></div>
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>After 200 reviews, live settings beat refitting for 75 of 96 learners. The gain is biggest for learners far from 90%, people who fail a lot or almost never fail: an average change of −0.087, against −0.051 for learners near 90%.</p></div>
     <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>After 1,000 reviews the lead narrows to 67 of 98 learners. With a long, steady history, a fully refit FSRS can reshape the whole forgetting curve, while live settings can only shift it, and for about a third of learners that wins.</p></div>
   </div>
 </section>
@@ -825,7 +825,7 @@ function drawWho(data) {
       seg.appendChild(b);
     }
   }
-  const pts = data.learners.map((l) => l.checkpoints[whoN]).filter(Boolean).map((c, i) => ({
+  const pts = data.learners.map((l) => l.checkpoints[whoN]).filter((c) => c && c.history_pass != null).map((c) => ({
     x: c.history_pass, d: c.log_loss['fsrs-default (live)'] - c.log_loss['fsrs-refit'], c,
   }));
   const better = pts.filter((p) => p.d < 0).length;

@@ -126,6 +126,16 @@ def validation_losses():
     return out
 
 
+def without_nan(value):
+    if isinstance(value, float) and value != value:
+        return None
+    if isinstance(value, dict):
+        return {k: without_nan(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_nan(v) for v in value]
+    return value
+
+
 def main():
     ids, load = open_source('anki:' + str(ML / 'data'), 500)
     _, _, test_ids = split_users(ids)
@@ -149,7 +159,8 @@ def main():
         'words': json.loads((RUNS / 'personal' / 'words-gru.json').read_text()),
     }
     out = Path(__file__).parent / 'data.json'
-    out.write_text(json.dumps(data), encoding='utf-8')
+    # Browsers reject NaN in JSON, so missing values are written as null
+    out.write_text(json.dumps(without_nan(data), allow_nan=False), encoding='utf-8')
     print(f'saved {out} ({out.stat().st_size // 1024} KB)')
 
 
