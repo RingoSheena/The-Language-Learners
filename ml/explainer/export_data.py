@@ -148,6 +148,7 @@ def main():
 
     data = {
         'evaluation': json.loads((RUNS / 'anki' / 'evaluation.json').read_text())['checkpoints'],
+        'evaluation_unseen': json.loads((RUNS / 'anki' / 'evaluation-unseen.json').read_text())['checkpoints'],
         'learners': sorted(learners, key=lambda r: r['user']),
         'calibration_bins': CALIBRATION_BINS.tolist(),
         'changing_learner': changing_learner(),

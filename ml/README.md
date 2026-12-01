@@ -31,19 +31,23 @@ The settings may drift: before each review, the forgetting setting's variance gr
 
 The evaluation drops same-day repeat reviews of a card, as the FSRS benchmark's main table does. The models predict recall across days.
 
-## Results so far
+## Results
 
-These come from 500 anki-revlogs-10k users: 350 to train, 50 for validation, and 100 held out for testing. The table shows log loss on each test learner's next 500 reviews after N reviews; lower is better.
+Learners are from anki-revlogs-10k. Models were trained on 350, and the prior and drift were tuned on 50 more. They were tested on 100 held-out learners and then on 595–597 further learners (users 501–1100) that nothing was trained or tuned on. The table shows log loss on each learner's next 500 reviews after their first N; lower is better.
 
-| After N reviews | FSRS default | FSRS refit | GRU personalized (live) | FSRS default + live settings |
-|---|---|---|---|---|
-| 50 | 0.4297 | 0.4476 | 0.3750 | **0.3641** |
-| 200 | 0.4166 | 0.4142 | 0.3603 | **0.3534** |
-| 1,000 | 0.3911 | 0.3815 | 0.3542 | **0.3498** |
+| After N reviews | FSRS default | FSRS refit | GRU + live settings | **FSRS + live settings** | FSRS refit + live settings |
+|---|---|---|---|---|---|
+| 50 | 0.3955 | 0.4231 | 0.3552 | **0.3509** | 0.3715 |
+| 200 | 0.3825 | 0.3851 | 0.3434 | **0.3395** | 0.3488 |
+| 1,000 | 0.3741 | 0.3503 | 0.3322 | 0.3286 | **0.3270** |
 
-- Live Bayesian personal settings cut log loss by about 8% compared with refitting FSRS (Anki's optimizer) at 1,000 reviews, and by about 19% at 50 reviews, where refitting makes things worse than the defaults.
-- With live settings on both, the GRU doesn't beat FSRS at this scale. The gain comes from the personalization, not the neural network.
-- On validation log loss, the GRU beats the logistic ablation (0.2560 vs 0.2615) and its own no-answer-time version (0.2582).
+These are the 600 unseen learners (`runs/anki/evaluation-unseen.json`, from `evaluate.py --unseen 600 --reference "fsrs-default (live)"`). Every gap between FSRS + live settings and the other methods has a 95% bootstrap interval across learners that excludes zero.
+
+- Live personal settings on FSRS cut log loss compared with refitting FSRS (Anki's optimizer) by 17% after 50 reviews, 12% after 200 and 6% after 1,000. Compared with plain FSRS, the cut is 11–12% throughout.
+- Personal settings help more than the neural network does. With live settings on both, the GRU is slightly but significantly worse than FSRS (0.002–0.006). Among the GRU's own variants, it beats the logistic ablation (validation log loss 0.2560 vs 0.2615) and its no-answer-time version (0.2582).
+- After 1,000 reviews, refitting FSRS and adding live settings is very slightly better still (0.3270 vs 0.3286). With a long history the two combine.
+- Per learner, default FSRS's average predicted recall misses the actual rate by 7.2 points, and by more than 10 points for 26% of learners. With live settings the miss is 1.4 points (100 test learners, after 1,000 reviews).
+- Review counts come from simulated learners (`yomu_ml/workload.py`). Learners who remember longer than average do 28–43% fewer reviews. Learners who forget faster do more reviews (up to about twice as many) and remember more words.
 
 ## Explainer page
 

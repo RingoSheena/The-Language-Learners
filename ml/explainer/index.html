@@ -314,6 +314,10 @@ nav.toc { display: none; }
   </figure>
   <div class="table-wrap"><table id="results-table"></table></div>
   <p class="keyline" id="results-keyline"></p>
+  <h3>Checked on 600 more learners</h3>
+  <p>To make sure this wasn't luck in the choice of 100 test learners, every method was run again on about 600 more Anki learners. None of them were used for training or tuning anything. The intervals show how much better (negative) or worse FSRS with live settings did than each method, with 95% confidence from resampling learners.</p>
+  <div class="table-wrap"><table id="unseen-table"></table></div>
+  <p>On the larger set, FSRS with live settings beat both plain FSRS versions at every point, and beat the neural network with live settings too, all by more than chance would explain. After 1,000 reviews, refitting FSRS <em>and</em> adding live settings was very slightly better still: with a long history, the two combine.</p>
   <p>Two findings stand out. Live personal settings are the big win, at every amount of history. And once both have them, the neural network is no better than plain FSRS (the two live lines nearly touch). At this data size, the improvement comes from adapting to the person, not from a fancier model of memory.</p>
   <p>That's what Yomu now does. Cards are still scheduled with FSRS, and each learner's personal settings are updated after every review and stretch or shrink their intervals. It's on by default, under <strong>Adapt to how fast I forget</strong> in the flashcard settings, which also shows what it has learned about you.</p>
 </section>
@@ -814,6 +818,23 @@ function drawResults(data) {
   $('results-keyline').textContent = `FSRS with live personal settings cuts prediction error by ${pct(1 - live / refit)} compared with Anki-style refitting after 1,000 reviews, and by ${pct(1 - live50 / refit50)} after only 50.`;
 }
 
+function drawUnseen(data) {
+  const ev = data.evaluation_unseen;
+  if (!ev) return;
+  const ns = ['50', '200', '1000'];
+  const models = ['fsrs-default', 'fsrs-refit', 'personalized (live)', 'fsrs-default (live)', 'fsrs-refit (live)'];
+  const names = { ...NAMES, 'fsrs-refit (live)': 'FSRS refit + live personal settings' };
+  const best = Object.fromEntries(ns.map((n) => [n, Math.min(...models.map((mo) => ev[n].models[mo].log_loss))]));
+  const cell = (n, mo) => {
+    const s = ev[n].models[mo];
+    const ci = s.reference_minus_this;
+    const vs = ci ? `<br><span style="color:var(--muted);font-size:0.8em">${ci[0] > 0 ? '+' : ''}${ci[0].toFixed(3)} to ${ci[1] > 0 ? '+' : ''}${ci[1].toFixed(3)}</span>` : '<br><span style="color:var(--muted);font-size:0.8em">reference</span>';
+    return `<td class="${s.log_loss === best[n] ? 'best' : ''}">${fmt(s.log_loss, 4)}${vs}</td>`;
+  };
+  $('unseen-table').innerHTML = `<thead><tr><th>Method</th>${ns.map((n) => `<th>After ${Number(n).toLocaleString()}<br><span style="font-weight:400">${ev[n].learners} learners</span></th>`).join('')}</tr></thead><tbody>` +
+    models.map((mo) => `<tr><td>${names[mo]}</td>${ns.map((n) => cell(n, mo)).join('')}</tr>`).join('') + '</tbody>';
+}
+
 let whoN = '1000';
 function drawWho(data) {
   const seg = $('who-seg');
@@ -956,7 +977,7 @@ function drawAll() {
   if (!DATA) return;
   fillNumbers(DATA);
   drawSpread(DATA); drawCalibration(DATA); drawAblation(DATA); drawChange(DATA); drawDrift(DATA);
-  drawResults(DATA); drawWho(DATA); drawWorkload(DATA); drawAnswerTime(DATA); drawWords(DATA);
+  drawResults(DATA); drawUnseen(DATA); drawWho(DATA); drawWorkload(DATA); drawAnswerTime(DATA); drawWords(DATA);
 }
 fetch('data.json').then((r) => r.json()).then((d) => { DATA = d; drawAll(); })
   .catch(() => { for (const n of document.querySelectorAll('.chart:empty')) n.textContent = 'The chart data (data.json) could not be loaded.'; });
