@@ -11,9 +11,11 @@
 //
 // u is a Gaussian belief, a mean and a covariance, saved on the account as
 // "memory". It starts at the prior below and each review moves it by one
-// Bayesian update (an extended Kalman filter step). Before each review the
-// overall setting's variance grows a little (drift), so it can follow a
-// learner who changes.
+// Bayesian update (an extended Kalman filter step). The overall setting's
+// variance also grows with time (drift), at most a day's worth between two
+// reviews, so it can follow a learner who changes. Per day, not per
+// review: someone doing hundreds of reviews a day would otherwise only
+// remember their last few dozen, and intervals would swing within a session.
 //
 // Pure functions, no React and no network, shared by the server (which
 // saves the belief) and the client (interval previews).
@@ -22,7 +24,7 @@ import { DEFAULT_RETENTION, reviewCard } from './srs.js'
 
 export const SETTINGS = ['forgetting', 'frequency', 'length', 'kanji']
 
-// Prior spread of each setting, and drift per review, from ml/ (train.py's
+// Prior spread of each setting, and drift per day, from ml/ (train.py's
 // robust prior on Anki learners, tuned drift). The word settings have no
 // public data to learn from, so they start narrow and only move with a
 // learner's own reviews.
@@ -43,6 +45,7 @@ export function defaultMemory() {
     mean: SETTINGS.map(() => 0),
     covariance: SETTINGS.map((_, i) => SETTINGS.map((_, j) => (i === j ? PRIOR_SD[i] ** 2 : 0))),
     reviews: 0,
+    updatedAt: null, // when a review last changed it
   }
 }
 
@@ -54,7 +57,8 @@ export function readMemory(saved) {
     Array.isArray(saved.mean) && saved.mean.length === k && saved.mean.every(Number.isFinite) &&
     Array.isArray(saved.covariance) && saved.covariance.length === k &&
     saved.covariance.every((row) => Array.isArray(row) && row.length === k && row.every(Number.isFinite))
-  return ok ? { mean: saved.mean, covariance: saved.covariance, reviews: saved.reviews ?? 0 } : defaultMemory()
+  if (!ok) return defaultMemory()
+  return { mean: saved.mean, covariance: saved.covariance, reviews: saved.reviews ?? 0, updatedAt: saved.updatedAt ?? null }
 }
 
 // z for a card: its word features, centered and scaled to roughly unit
@@ -75,17 +79,26 @@ export function personalOffset(memory, z) {
   return dot(readMemory(memory).mean, z)
 }
 
+// Days of drift since the belief last changed: at most 1
+function driftDays(memory, now) {
+  if (!memory.updatedAt) return 1
+  const days = (new Date(now) - new Date(memory.updatedAt)) / DAY_MS
+  return Number.isFinite(days) ? Math.min(Math.max(days, 0), 1) : 1
+}
+
 // The belief after one review, or the same belief when the review can't
 // teach anything (the card's first review, or one on the same day).
 //   stability    -- the card's FSRS stability before the review
 //   elapsedDays  -- days since its previous review
 //   recalled     -- whether it was passed
-export function updateMemory(saved, z, stability, elapsedDays, recalled) {
+//   now          -- when the review happened
+export function updateMemory(saved, z, stability, elapsedDays, recalled, now = new Date()) {
   const memory = readMemory(saved)
   if (!(stability > 0) || !(elapsedDays >= MIN_ELAPSED_DAYS)) return memory
 
-  // Drift: the overall setting becomes a little less certain
-  const covariance = memory.covariance.map((row, i) => row.map((v, j) => v + (i === 0 && j === 0 ? DRIFT : 0)))
+  // Drift: the overall setting becomes a little less certain with time
+  const drift = DRIFT * driftDays(memory, now)
+  const covariance = memory.covariance.map((row, i) => row.map((v, j) => v + (i === 0 && j === 0 ? drift : 0)))
 
   const logS = Math.log(stability) + dot(memory.mean, z)
   const factor = Math.pow(0.9, -1 / FSRS_DECAY) - 1
@@ -107,6 +120,7 @@ export function updateMemory(saved, z, stability, elapsedDays, recalled) {
     mean: memory.mean.map((m, i) => m + step[i] * gradient),
     covariance: next,
     reviews: memory.reviews + 1,
+    updatedAt: new Date(now).toISOString(),
   }
 }
 
@@ -129,7 +143,7 @@ export function scheduleReview(card, grade, now, settings = {}, { learn = true }
   const z = wordInputs(card.japanese, card.frequency)
   const elapsedDays = card.lastReviewedAt ? (new Date(now) - new Date(card.lastReviewedAt)) / DAY_MS : 0
   const memory = learn
-    ? updateMemory(settings.memory, z, card.stability, elapsedDays, grade !== 'fail')
+    ? updateMemory(settings.memory, z, card.stability, elapsedDays, grade !== 'fail', now)
     : readMemory(settings.memory)
   const schedule = reviewCard(card, grade, now, {
     desiredRetention: settings.desiredRetention ?? DEFAULT_RETENTION,

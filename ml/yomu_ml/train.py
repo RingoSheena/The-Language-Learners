@@ -117,24 +117,28 @@ def learn_prior(model, learners, min_sd=0.05, max_reviews=2000):
     return mean, sd
 
 
-DRIFTS = [0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 0.1]
+DRIFTS = [0, 1e-3, 3e-3, 1e-2, 3e-2, 0.1, 0.3, 1.0]
 
 
 def learn_drift(model, learners, prior_mean, prior_sd, max_reviews=2000):
-    """How much a learner's forgetting setting may drift per review: the
-    value in DRIFTS that best predicts each next review of the validation
-    learners, updating as it goes (the way the app would use it)."""
+    """How much a learner's forgetting setting may drift per day: the
+    value in DRIFTS that best predicts the validation learners' reviews from
+    their earlier days, updating as it goes (the way the app's intervals use
+    it: set at one review, used on a later day)."""
     decay = model.decay.item()
     prior = personal.prior(prior_mean, prior_sd)
     streams = []
     for learner in learners:
-        stream = review_stream(model, card_tensors(learner.reviews.iloc[:max_reviews], learner.words))
+        reviews = learner.reviews.iloc[:max_reviews]
+        stream = review_stream(model, card_tensors(reviews, learner.words))
         z = personal.setting_inputs(stream['words'], stream['known'])
-        streams.append((z, stream['elapsed'], stream['log_s'], stream['recalled']))
-    weights = [len(recalled) for *_, recalled in streams]
+        days = reviews['day'].to_numpy()[stream['row']]
+        streams.append((z, stream['elapsed'], stream['log_s'], stream['recalled'], days))
+    weights = [len(stream[3]) for stream in streams]
     losses = {}
     for drift in DRIFTS:
-        per_learner = [personal.online_log_loss(prior, *stream[:3], decay, stream[3], drift) for stream in streams]
+        per_learner = [personal.online_log_loss(prior, *stream[:3], decay, stream[3], drift, stream[4], ahead=True)
+                       for stream in streams]
         losses[drift] = float(np.average(per_learner, weights=weights))
     print('drift: ' + ', '.join(f'{d:g} {loss:.4f}' for d, loss in losses.items()))
     return min(losses, key=losses.get)

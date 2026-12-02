@@ -21,10 +21,15 @@ bad days barely change a schedule built on hundreds of reviews.
 
 Learners change, though (one who failed half their reviews in their first
 months may pass 80% a year later), so the belief also allows for drift:
-before each review, the forgetting setting's variance grows a little
-(process noise, as in a Kalman filter). Old reviews then count for
-gradually less, and the settings can't become so certain that they stop
-tracking the learner. How much drift to allow is learned (train.py).
+the forgetting setting's variance grows with time (process noise, as in a
+Kalman filter), by drift per day, at most one day's worth between two
+reviews. Old days then count for gradually less, and the settings can't
+become so certain that they stop tracking the learner. How much drift to
+allow is learned (train.py).
+
+Drift is per day, not per review: per review, someone doing 400 reviews a
+day would keep only their last few dozen reviews in mind, and their
+intervals would swing several-fold within a session.
 """
 
 from dataclasses import dataclass
@@ -42,13 +47,14 @@ DEFAULT_WORD_SD = 0.3
 class Belief:
     mean: np.ndarray       # [k]
     precision: np.ndarray  # [k, k]
+    day: float = None      # when it was last updated, in days
 
     @property
     def sd(self):
         return np.sqrt(np.diag(np.linalg.inv(self.precision)))
 
     def copy(self):
-        return Belief(self.mean.copy(), self.precision.copy())
+        return Belief(self.mean.copy(), self.precision.copy(), self.day)
 
 
 def prior(mean=None, sd=None):
@@ -77,18 +83,27 @@ def predict(belief, z, elapsed, log_s, decay):
 
 
 def drift_noise(drift):
-    """Per-review variance added to each setting: drift for the overall
+    """Per-day variance added to each setting: drift for the overall
     forgetting setting; the word settings are taken to stay put."""
     return np.array([drift] + [0.0] * (len(SETTINGS) - 1))
 
 
-def update(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
+def drift_days(belief, day):
+    """How many days' drift to add before a review on day: the time since
+    the last update, at most 1. A review with no day counts as a new day."""
+    if day is None or belief.day is None:
+        return 1.0
+    return float(min(max(day - belief.day, 0.0), 1.0))
+
+
+def update(belief, z, elapsed, log_s, decay, recalled, drift=0.0, day=None):
     """The belief after one review. z [k]; elapsed, log_s scalars from the
     population model; recalled the review's outcome; drift the variance the
-    forgetting setting gains per review."""
-    if drift:
-        covariance = np.linalg.inv(belief.precision) + np.diag(drift_noise(drift))
-        belief = Belief(belief.mean, np.linalg.inv(covariance))
+    forgetting setting gains per day; day when the review happened."""
+    days = drift_days(belief, day) if drift else 0.0
+    if days:
+        covariance = np.linalg.inv(belief.precision) + np.diag(drift_noise(drift * days))
+        belief = Belief(belief.mean, np.linalg.inv(covariance), belief.day)
     s = log_s + z @ belief.mean
     p, a = _curve(elapsed, s, decay)
     p = min(max(p, 1e-6), 1 - 1e-6)
@@ -100,30 +115,43 @@ def update(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
 
     precision = belief.precision + information * np.outer(z, z)
     mean = belief.mean + np.linalg.solve(precision, z * gradient)
-    return Belief(mean, precision)
+    return Belief(mean, precision, day if day is not None else belief.day)
 
 
-def adapt(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
-    """Runs update over a sequence of reviews, in order."""
+def _day(days, i):
+    return None if days is None else float(days[i])
+
+
+def adapt(belief, z, elapsed, log_s, decay, recalled, drift=0.0, days=None):
+    """Runs update over a sequence of reviews, in order. days: when each
+    happened (None: each on its own day)."""
     for i in range(len(recalled)):
-        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]), drift)
+        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]), drift, _day(days, i))
     return belief
 
 
-def online_predictions(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
+def online_predictions(belief, z, elapsed, log_s, decay, recalled, drift=0.0, days=None, ahead=False):
     """Each review's prediction from the reviews before it, updating after
-    each, as the app would: (predictions, the belief at the end)."""
+    each, as the app would: (predictions, the belief at the end).
+
+    ahead: predict each review only from earlier days' reviews. An interval
+    is set at one review and used on a later day, so this is what the
+    settings can do for a schedule; same-day reviews would also reward
+    chasing how today is going."""
     predictions = np.empty(len(recalled))
+    known = belief  # what's known before the current day
     for i in range(len(recalled)):
-        predictions[i] = predict(belief, z[i], elapsed[i], log_s[i], decay)
-        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]), drift)
+        if ahead and (i == 0 or np.floor(days[i]) != np.floor(days[i - 1])):
+            known = belief
+        predictions[i] = predict(known if ahead else belief, z[i], elapsed[i], log_s[i], decay)
+        belief = update(belief, z[i], elapsed[i], log_s[i], decay, float(recalled[i]), drift, _day(days, i))
     return predictions, belief
 
 
-def online_log_loss(belief, z, elapsed, log_s, decay, recalled, drift=0.0):
+def online_log_loss(belief, z, elapsed, log_s, decay, recalled, drift=0.0, days=None, ahead=False):
     """Average log loss of online_predictions: how well the settings track
     a learner live."""
-    p, _ = online_predictions(belief, z, elapsed, log_s, decay, recalled, drift)
+    p, _ = online_predictions(belief, z, elapsed, log_s, decay, recalled, drift, days, ahead)
     p = np.clip(p, 1e-6, 1 - 1e-6)
     y = np.asarray(recalled, float)
     return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))) if len(y) else 0.0

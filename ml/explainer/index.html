@@ -160,7 +160,7 @@ nav.toc { display: none; }
   <span class="kanji">読む · 覚える · 忘れる</span>
   <span class="eyebrow">Yomu capstone · how the flashcard scheduler works</span>
   <h1>When should you see a word again?</h1>
-  <p class="lede">Yomu shows each saved word again just before you'd forget it. This page explains how it decides when that is. It covers the algorithm Yomu uses today, three ways we tried to improve it, what we measured on 100 real Anki learners and on one learner's own Japanese collection, and where each method helps and where it fails.</p>
+  <p class="lede">Yomu shows each saved word again just before you'd forget it. This page explains how it decides when that is. It covers the algorithm Yomu uses today, three ways we tried to improve it, what we measured on about 700 real Anki learners and on one learner's own Japanese collection, and where each method helps and where it fails.</p>
   <p>No background in machine learning is assumed. Each idea is introduced before it's used, and the glossary at the end collects them.</p>
 </header>
 
@@ -292,20 +292,22 @@ nav.toc { display: none; }
     <div class="chart" id="c-change-setting"></div>
     <figcaption>Top: share of the last 100 reviews passed. Bottom: the learner's forgetting setting (0 = average; −2 forgets about 7× faster; +1 remembers about 2.7× longer), on top of default FSRS, updated after every review.</figcaption>
   </figure>
-  <p>Without drift, the early failures were never forgotten: after 1,500 reviews the setting still described a struggling beginner. The fix is to let the setting <strong>drift</strong>. Before each review the model becomes slightly less sure of it, so old reviews gradually count for less than recent ones. In Kalman-filter terms this is <strong>process noise</strong>.</p>
-  <p>How much drift? Too little and the setting can't keep up; too much and it chases every lucky or unlucky day. We didn't guess. We tried eight amounts on the 50 tuning learners and kept the one that best predicted each next review.</p>
+  <p>Without drift, the early failures were never forgotten: after 1,500 reviews the setting still described a struggling beginner. The fix is to let the setting <strong>drift</strong>. Each day the model becomes slightly less sure of it, so old days gradually count for less than recent ones. In Kalman-filter terms this is <strong>process noise</strong>.</p>
+  <p>How much drift? Too little and the setting can't keep up; too much and it chases every lucky or unlucky day. We didn't guess. We tried eight amounts on the 50 tuning learners and kept the one that best predicted their reviews <em>from earlier days</em>. That's the job a schedule gives it: an interval is set today and used on a later day.</p>
   <figure>
-    <p class="fig-title">How well each amount of drift predicts the next review</p>
+    <p class="fig-title">How well each amount of drift predicts later days' reviews</p>
     <p class="fig-sub">Tuning learners, first 2,000 reviews each. Lower is better.</p>
     <div class="chart" id="c-drift"></div>
-    <figcaption>Drift is the variance added to the setting before each review. The chosen value, 0.03, means after about 33 reviews without evidence the setting is one unit less certain.</figcaption>
+    <figcaption>Drift is the variance added to the setting per day. The chosen value, 0.03, means after about 33 days without evidence the setting is one unit less certain.</figcaption>
   </figure>
+  <h3>A mistake that heavy reviewers would have felt</h3>
+  <p>The first version of drift was added per <em>review</em>, and was tuned on predicting each very next review, which is usually later the same day. It scored well on that, but only by tracking streaks: three fails in a row, and it decided you'd become a fast forgetter. For someone doing 300–500 reviews a day, it kept only the last few dozen reviews in mind. Replayed on the author's own Anki history (226,000 reviews), a card's interval could swing about <strong>20×</strong> within one session depending on what came just before it. Judged on predicting later days, the per-review version was worse than no drift at all. Per day, the swing within a session is about <strong>1.3×</strong>.</p>
 </section>
 
 <section id="results">
   <span class="eyebrow">9 · Results</span>
   <h2>Prediction error on 100 learners the models never saw</h2>
-  <p>For each test learner, every method learned from their first 50, 200 or 1,000 reviews and was then scored on the next 500. "Live" methods keep updating their settings during those 500 reviews, as they would in the app.</p>
+  <p>For each test learner, every method learned from their first 50, 200 or 1,000 reviews and was then scored on the next 500. "Live" methods keep updating their settings during those 500 reviews, as they would in the app, but each review is predicted only from earlier days, because that's all a schedule can use.</p>
   <figure>
     <p class="fig-title">Log loss after a learner's first N reviews</p>
     <p class="fig-sub">Lower is better. Review-weighted average over the test learners.</p>
@@ -317,8 +319,8 @@ nav.toc { display: none; }
   <h3>Checked on 600 more learners</h3>
   <p>To make sure this wasn't luck in the choice of 100 test learners, every method was run again on about 600 more Anki learners. None of them were used for training or tuning anything. The intervals show how much better (negative) or worse FSRS with live settings did than each method, with 95% confidence from resampling learners.</p>
   <div class="table-wrap"><table id="unseen-table"></table></div>
-  <p>On the larger set, FSRS with live settings beat both plain FSRS versions at every point, and beat the neural network with live settings too, all by more than chance would explain. After 1,000 reviews, refitting FSRS <em>and</em> adding live settings was very slightly better still: with a long history, the two combine.</p>
-  <p>Two findings stand out. Live personal settings are the big win, at every amount of history. And once both have them, the neural network is no better than plain FSRS (the two live lines nearly touch). At this data size, the improvement comes from adapting to the person, not from a fancier model of memory.</p>
+  <p>On the larger set, FSRS with live settings beat default FSRS at every point, by 5–7%, and beat refit FSRS by 11% after 50 reviews and 6% after 200, all by more than chance would explain. After 1,000 reviews, refit FSRS caught up: the two are level.</p>
+  <p>Two findings stand out. Live personal settings win most when there's little history, exactly when refitting 21 numbers has too little to go on. And once both have them, the neural network is barely different from plain FSRS (the two live lines nearly touch; the network is ahead by 0.002 after 50 reviews and level after that). At this data size, the improvement comes from adapting to the person, not from a fancier model of memory.</p>
   <p>That's what Yomu now does. Cards are still scheduled with FSRS, and each learner's personal settings are updated after every review and stretch or shrink their intervals. It's on by default, under <strong>Adapt to how fast I forget</strong> in the flashcard settings, which also shows what it has learned about you.</p>
 </section>
 
@@ -334,8 +336,8 @@ nav.toc { display: none; }
     <figcaption>x: the learner's pass rate over the reviews the methods learned from. Values are clipped to ±0.4 so outliers stay on the chart; the tooltip shows the true value.</figcaption>
   </figure>
   <div class="verdicts">
-    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>After 200 reviews, live settings beat refitting for 75 of 96 learners. The gain is biggest for learners far from 90%, people who fail a lot or almost never fail: an average change of −0.087, against −0.051 for learners near 90%.</p></div>
-    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>After 1,000 reviews the lead narrows to 67 of 98 learners. With a long, steady history, a fully refit FSRS can reshape the whole forgetting curve, while live settings can only shift it, and for about a third of learners that wins.</p></div>
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes right</b><p>After 200 reviews, live settings beat refitting for 64 of 96 learners. The gain is biggest for learners far from 90%, people who fail a lot or almost never fail: an average change of −0.042, against −0.027 for learners near 90%.</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Goes wrong</b><p>After 1,000 reviews it's close to a coin flip: 57 of 98 learners. With a long, steady history, a fully refit FSRS can reshape the whole forgetting curve, while live settings can only shift it, and for over 40% of learners that wins.</p></div>
   </div>
 </section>
 
@@ -356,12 +358,12 @@ nav.toc { display: none; }
   </figure>
   <div class="table-wrap"><table id="wl-table"></table></div>
   <div class="verdicts">
-    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Saves reviews</b><p>For learners who remember better than average, default FSRS brings cards back too early: they pass 93–96% of reviews when they asked for 90%. Live settings stretch the gaps and cut reviews by about 30–45%, landing close to the oracle. The learner knows a few percent fewer words on day 180, because 90% is what they asked for; default FSRS was over-delivering at the cost of their time.</p></div>
-    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Costs reviews</b><p>For learners who forget faster, default FSRS looks cheap only because it lets them forget: they pass as few as 73% of reviews. Live settings shorten the gaps, so these learners do <em>more</em> reviews, about twice as many for the fastest, and in return know about 85 more words. For the average learner there's nothing to fix, and the settings' reaction to lucky and unlucky days costs a few words.</p></div>
+    <div class="verdict right"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Saves reviews</b><p>For learners who remember better than average, default FSRS brings cards back too early: they pass 93–96% of reviews when they asked for 90%. Live settings stretch the gaps and cut reviews by about 27–40%, landing close to the oracle. The learner knows a few percent fewer words on day 180, because 90% is what they asked for; default FSRS was over-delivering at the cost of their time.</p></div>
+    <div class="verdict wrong"><b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="2"/></svg>Costs reviews</b><p>For learners who forget faster, default FSRS looks cheap only because it lets them forget: they pass as few as 73% of reviews. Live settings shorten the gaps, so these learners do <em>more</em> reviews, about two and a half times as many for the fastest, and in return know about 110 more words. For the average learner there's nothing to fix, and the settings' reaction to lucky and unlucky days costs about 3% more reviews for no gain.</p></div>
   </div>
   <p>So "how many reviews does it save" has two answers. For fast forgetters it saves none; it spends more reviews to deliver the retention you asked for. For slow forgetters it saves real time. Either way, the schedule ends up closer to the 90% target, which is the scheduler's job. A learner who wants to know more words, and has the time, can raise the target.</p>
   <h3>Why refitting looks as good here</h3>
-  <p>In this simulation, refit FSRS does about as well as live settings, unlike on real learners (section 9). That's expected: these simulated learners forget exactly the way FSRS's formulas assume, at a steady rate, with only the "improves halfway" learner changing once. That is the ideal case for refitting. Real learners are messier: they change gradually, break habits, and grade inconsistently, and that's where refitting's predictions fell apart. The real-data results are the stronger evidence; the simulation's job here is to turn better predictions into review counts.</p>
+  <p>In this simulation, refit FSRS does about as well as live settings, unlike on real learners (section 9). That's expected: these simulated learners forget exactly the way FSRS's formulas assume, at a steady rate, with only the "improves halfway" learner changing once. That is the ideal case for refitting. Real learners are messier: they change gradually, break habits, and grade inconsistently, and that's where refitting struggled until it had a long history. The real-data results are the stronger evidence; the simulation's job here is to turn better predictions into review counts.</p>
 </section>
 
 <section id="words">
@@ -394,7 +396,7 @@ nav.toc { display: none; }
   <span class="eyebrow">13 · Limits</span>
   <h2>What these results don't show</h2>
   <ul>
-    <li><strong>Live vs. frozen.</strong> Live methods use each review's outcome before predicting the next, as the app would. Plain FSRS and refit FSRS don't, which is why the comparison includes FSRS with the same live settings.</li>
+    <li><strong>Live vs. frozen.</strong> Live methods use earlier days' outcomes while they predict, as the app would (never the same day's). Plain FSRS and refit FSRS don't, which is why the comparison includes FSRS with the same live settings.</li>
     <li><strong>500 of 10,000 learners.</strong> The neural network might catch up with FSRS given far more training data. These results are for 350 training learners.</li>
     <li><strong>Review counts are simulated.</strong> The simulated learners forget the way FSRS assumes, scaled by their personal speed. Real learners are messier, so the review savings are an estimate of direction and size, not a promise.</li>
     <li><strong>One Japanese learner.</strong> The word results come from one person's collection, so they describe that person's words.</li>
@@ -756,7 +758,7 @@ function drawDrift(data) {
   yAxis(svg, y, ticks, m.l, W_ - m.r, (v) => v.toFixed(3));
   const tk = el('g', { class: 'tick' }, svg);
   pts.forEach((p, i) => text(tk, x(i), H - m.b + 18, p.drift === 0 ? 'none' : String(p.drift), { 'text-anchor': 'middle' }));
-  text(svg, (m.l + W_ - m.r) / 2, H - 4, 'drift per review (each step about 3× the last)', { 'text-anchor': 'middle' });
+  text(svg, (m.l + W_ - m.r) / 2, H - 4, 'drift per day (each step about 3× the last)', { 'text-anchor': 'middle' });
   el('path', { d: pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.log_loss)}`).join(''), fill: 'none', stroke: css('--s3'), 'stroke-width': 2 }, svg);
   const best = pts.reduce((a, b) => (b.log_loss < a.log_loss ? b : a));
   pts.forEach((p, i) => {

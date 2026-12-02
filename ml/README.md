@@ -17,9 +17,11 @@ The main contribution is the live personal settings on top of FSRS, which the ap
 
 `python -m yomu_ml.evaluate` uses a checkpoint protocol. For each test learner and each N of 50, 200 and 1,000 reviews, every model may learn from the first N reviews. It is then scored on the next 500 with its settings frozen. The output is log loss (the main score), RMSE (bins) as the FSRS benchmark defines it, and AUC. It also shows the personalized model's log-loss difference against each other model, with a 95% bootstrap interval across learners and the share of learners it does better for. Learners, not reviews, are split into train, validation and test, so the population model never sees a test learner.
 
-Two more kinds of row show what live updating adds. **personalized (live)** keeps updating after every review in the window, as the app would. **fsrs-default (live)** and **fsrs-refit (live)** put the same live update of an overall forgetting setting on top of FSRS, so the gain from live updating can be separated from the gain from the model.
+Two more kinds of row show what live updating adds. **personalized (live)** keeps updating after every review in the window, as the app would. **fsrs-default (live)** and **fsrs-refit (live)** put the same live update of an overall forgetting setting on top of FSRS, so the gain from live updating can be separated from the gain from the model. Live rows predict each review only from the learner's earlier days. An interval is set on one day and used on a later one, so that's all the settings can do for a schedule. Letting them see earlier reviews from the same day would also reward chasing how today is going.
 
-The settings may drift: before each review, the forgetting setting's variance grows a little, so it can follow a learner who changes. Anki learners do change a lot. One test learner passed 36% of their first 1,000 reviews and 79% of the next 500. The amount of drift is chosen on the validation learners by how well each next review is predicted.
+The settings may drift: the forgetting setting's variance grows with time, at most one day's worth between two reviews, so it can follow a learner who changes. Anki learners do change a lot. One test learner passed 36% of their first 1,000 reviews and 79% of the next 500. The amount of drift is chosen on the validation learners by the same day-ahead prediction.
+
+Drift is per day, not per review. An earlier version added it per review and tuned it on next-review prediction. It won on that measure, but only by tracking same-day streaks. On day-ahead prediction it was worse than no drift at all. For someone doing 300–500 reviews a day, it kept only the last few dozen reviews in mind, and intervals swung by about 20× within one session (replayed on the author's own 226k-review Anki history). Per day, the swing is about 1.3×.
 
 **Ablations.** Each ablation trains a variant with `train.py` and adds it to the comparison with `--ablation LABEL=PATH`:
 
@@ -37,17 +39,18 @@ Learners are from anki-revlogs-10k. Models were trained on 350, and the prior an
 
 | After N reviews | FSRS default | FSRS refit | GRU + live settings | **FSRS + live settings** | FSRS refit + live settings |
 |---|---|---|---|---|---|
-| 50 | 0.3955 | 0.4231 | 0.3552 | **0.3509** | 0.3715 |
-| 200 | 0.3825 | 0.3851 | 0.3434 | **0.3395** | 0.3488 |
-| 1,000 | 0.3741 | 0.3503 | 0.3322 | 0.3286 | **0.3270** |
+| 50 | 0.3955 | 0.4231 | **0.3729** | 0.3753 | 0.4009 |
+| 200 | 0.3825 | 0.3851 | **0.3603** | 0.3608 | 0.3724 |
+| 1,000 | 0.3741 | 0.3503 | 0.3467 | 0.3476 | **0.3467** |
 
-These are the 600 unseen learners (`runs/anki/evaluation-unseen.json`, from `evaluate.py --unseen 600 --reference "fsrs-default (live)"`). Every gap between FSRS + live settings and the other methods has a 95% bootstrap interval across learners that excludes zero.
+These are the 600 unseen learners (`runs/anki/evaluation-unseen.json`, from `evaluate.py --unseen 600 --reference "fsrs-default (live)"`). Live rows predict each review only from earlier days.
 
-- Live personal settings on FSRS cut log loss compared with refitting FSRS (Anki's optimizer) by 17% after 50 reviews, 12% after 200 and 6% after 1,000. Compared with plain FSRS, the cut is 11–12% throughout.
-- Personal settings help more than the neural network does. With live settings on both, the GRU is slightly but significantly worse than FSRS (0.002–0.006). Among the GRU's own variants, it beats the logistic ablation (validation log loss 0.2560 vs 0.2615) and its no-answer-time version (0.2582).
-- After 1,000 reviews, refitting FSRS and adding live settings is very slightly better still (0.3270 vs 0.3286). With a long history the two combine.
-- Per learner, default FSRS's average predicted recall misses the actual rate by 7.2 points, and by more than 10 points for 26% of learners. With live settings the miss is 1.4 points (100 test learners, after 1,000 reviews).
-- Review counts come from simulated learners (`yomu_ml/workload.py`). Learners who remember longer than average do 28–43% fewer reviews. Learners who forget faster do more reviews (up to about twice as many) and remember more words.
+- Live personal settings on FSRS beat plain FSRS at every point, cutting log loss by 5.1%, 5.7% and 7.1%. They beat refitting FSRS (Anki's optimizer) by 11.3% after 50 reviews and 6.3% after 200. By 1,000 reviews the two are level (0.3476 vs 0.3503, a 95% interval of −0.0057 to +0.0006). Refitting needs a long history; a single personal setting with a prior works from the start. All other gaps in this paragraph have 95% bootstrap intervals across learners that exclude zero.
+- Personal settings matter more than the neural network. With live settings on both, the GRU is level with FSRS at 200 and 1,000 reviews and slightly better at 50 (0.0024, interval 0.0003 to 0.0045). Among the GRU's own variants, it beats the logistic ablation (validation log loss 0.2560 vs 0.2615) and its no-answer-time version (0.2582).
+- Refitting FSRS and adding live settings doesn't help further at 1,000 reviews (0.3467) and hurts earlier, when the refit has too little data.
+- Per learner, default FSRS's average predicted recall misses the actual rate by 7.2 points, and by more than 10 points for 25 of 98 learners. With live settings the miss is 3.3 points, and 9 learners are off by more than 10 (100 test learners, after 1,000 reviews).
+- An earlier version of these results (per-review drift, live rows allowed to use same-day reviews) reported 17%, 12% and 6% gains over refitting. Most of that came from tracking same-day streaks, which can't help a schedule; see the drift section above.
+- Review counts come from simulated learners (`yomu_ml/workload.py`). Learners who remember longer than average do 27–40% fewer reviews. Learners who forget faster do more reviews (up to about 2.5 times as many) and remember more words.
 
 ## Explainer page
 

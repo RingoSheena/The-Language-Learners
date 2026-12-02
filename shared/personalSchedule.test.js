@@ -17,8 +17,12 @@ const AVERAGE_WORD = [1, 0, 0, 0]
 
 // Reviews of cards due at their FSRS interval: recall then should be about
 // 90% for an average learner.
-function reviews(memory, outcomes, stability = 10) {
-  for (const recalled of outcomes) memory = updateMemory(memory, AVERAGE_WORD, stability, stability, recalled)
+// One review a day from NOW, unless minutes apart is given
+function reviews(memory, outcomes, stability = 10, { minutesApart = 24 * 60 } = {}) {
+  outcomes.forEach((recalled, i) => {
+    const at = new Date(NOW.getTime() + i * minutesApart * 60 * 1000)
+    memory = updateMemory(memory, AVERAGE_WORD, stability, stability, recalled, at)
+  })
   return memory
 }
 
@@ -44,6 +48,26 @@ test('a few bad reviews barely move a belief built on many', () => {
   const moved = steady.mean[0] - afterBadDay.mean[0]
   assert.ok(moved > 0)
   assert.ok(moved < -freshBadDay.mean[0] / 2)
+})
+
+test('a long session does not make intervals swing', () => {
+  // A month of 100 reviews a day, then a 400-review session 10 seconds
+  // apart, 90% of all of them passed at random
+  let seed = 1
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const session = (memory, day, n) => {
+    const multipliers = []
+    for (let i = 0; i < n; i++) {
+      const at = new Date(NOW.getTime() + day * DAY + i * 10 * 1000)
+      memory = updateMemory(memory, AVERAGE_WORD, 10, 10, random() < 0.9, at)
+      multipliers.push(forgettingMultiplier(memory))
+    }
+    return { memory, multipliers }
+  }
+  let memory = defaultMemory()
+  for (let day = 0; day < 30; day++) memory = session(memory, day, 100).memory
+  const { multipliers } = session(memory, 30, 400)
+  assert.ok(Math.max(...multipliers) / Math.min(...multipliers) < 1.5)
 })
 
 test('first reviews and same-day reviews leave the belief alone', () => {

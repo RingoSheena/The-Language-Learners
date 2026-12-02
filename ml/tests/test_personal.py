@@ -61,6 +61,19 @@ def test_drift_lets_settings_follow_a_learner_who_changes():
     assert drifting.sd[0] > fixed.sd[0]
 
 
+def test_drift_is_per_day_not_per_review():
+    rng = np.random.default_rng(6)
+    z, elapsed, log_s, recalled = simulated_reviews(0.0, 400, rng)
+    one_day = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled, 0.03, np.zeros(400))
+    each_its_own_day = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled, 0.03, np.arange(400))
+    # 400 reviews in one session keep the certainty they earned
+    assert one_day.sd[0] < each_its_own_day.sd[0] / 2
+    # Two sessions a few hours apart add up to about one day's drift
+    half_days = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled, 0.03, np.repeat(np.arange(200) * 0.5, 2))
+    whole_days = personal.adapt(personal.prior(), z, elapsed, log_s, DECAY, recalled, 0.03, np.repeat(np.arange(100), 4))
+    assert half_days.sd[0] == pytest.approx(whole_days.sd[0], rel=0.05)
+
+
 def test_settings_without_data_stay_at_the_prior():
     rng = np.random.default_rng(3)
     z, elapsed, log_s, recalled = simulated_reviews(0.5, 300, rng)
@@ -82,16 +95,20 @@ def test_the_apps_update_matches_this_one():
     stability = np.exp(rng.normal(2, 1, n))
     elapsed = np.maximum(1, stability * np.exp(rng.normal(0, 0.7, n)))
     recalled = rng.random(n) < 0.85
+    # Several sessions a day, some days apart
+    days = np.cumsum(rng.choice([0, 0, 0, 0.3, 1, 3], n)) + rng.random(n) * 0.01
 
     belief = personal.prior(np.zeros(4), [1.7, 0.3, 0.3, 0.3])
-    belief = personal.adapt(belief, z, elapsed, np.log(stability), DECAY, recalled, drift=0.03)
+    belief = personal.adapt(belief, z, elapsed, np.log(stability), DECAY, recalled, 0.03, days)
 
     module = (Path(__file__).parents[2] / 'shared' / 'personalSchedule.js').as_uri()
     script = f"""
     import {{ defaultMemory, updateMemory }} from '{module}'
-    const [z, stability, elapsed, recalled] = {json.dumps([z.tolist(), stability.tolist(), elapsed.tolist(), recalled.tolist()])}
+    const [z, stability, elapsed, recalled, days] = {json.dumps([z.tolist(), stability.tolist(), elapsed.tolist(), recalled.tolist(), days.tolist()])}
     let memory = defaultMemory()
-    for (let i = 0; i < z.length; i++) memory = updateMemory(memory, z[i], stability[i], elapsed[i], recalled[i])
+    for (let i = 0; i < z.length; i++) {{
+      memory = updateMemory(memory, z[i], stability[i], elapsed[i], recalled[i], new Date(days[i] * 86400000))
+    }}
     console.log(JSON.stringify(memory))
     """
     result = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True, check=True)

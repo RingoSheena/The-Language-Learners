@@ -31,6 +31,7 @@ MODEL = RUNS / 'anki' / 'model.pt'
 COLLECTION = ML / 'data' / 'anki-personal' / 'collection.anki2'
 SHOWN = ['fsrs-default', 'fsrs-refit', 'personalized (live)', 'fsrs-default (live)']
 CALIBRATION_BINS = np.linspace(0, 1, 11)
+DRIFT = 0.03  # per day, as tuned (runs/anki/drift.log)
 
 
 def per_learner(user_id):
@@ -74,11 +75,13 @@ def changing_learner(user_id=376, n=1500):
     recalled = cards.recalled[scored].numpy()[order]
     z = np.array([1.0, 0, 0, 0])
     tracks = {}
-    for drift in (0.0, 0.03):
+    days = reviews['day'].to_numpy()[cards.row[scored].numpy()[order]]
+    for drift in (0.0, DRIFT):
         belief = personal.prior(np.zeros(4), [1.7, 0.3, 0.3, 0.3])
         means = []
         for i in range(len(recalled)):
-            belief = personal.update(belief, z, elapsed[i], log_s[i], fsrs.DEFAULT_W[20], float(recalled[i]), drift)
+            belief = personal.update(belief, z, elapsed[i], log_s[i], fsrs.DEFAULT_W[20], float(recalled[i]), drift,
+                                     days[i])
             means.append(float(belief.mean[0]))
         tracks[str(drift)] = means[::10]
     window = 100

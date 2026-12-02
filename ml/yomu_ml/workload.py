@@ -50,7 +50,7 @@ LEARNERS = {
 }
 TARGET = 0.9
 LIVE_PRIOR_SD = 1.7
-LIVE_DRIFT = 0.03
+LIVE_DRIFT = 0.03  # per day
 REFIT_EVERY = 30
 
 
@@ -111,7 +111,7 @@ def run(scheduler, forgetting, later_forgetting, seed, days=180, new_per_day=10)
                 rating = _grade(rng, recalled, p)
                 if scheduler == 'fsrs-live':
                     belief = personal.update(belief, z, elapsed, math.log(stability[card]), w[20],
-                                             float(recalled), LIVE_DRIFT)
+                                             float(recalled), LIVE_DRIFT, day)
                 reviews += 1
                 passed += recalled
             log.append((card, day + 0.5, rating, 4000.0))

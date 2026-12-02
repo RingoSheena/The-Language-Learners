@@ -13,9 +13,11 @@ settings change during it.
   population     -- the trained model with no personal settings
   personalized   -- the trained model with settings adapted on the first N
   personalized (live) -- the same, but still updating after every review
-                    in the window, as the app would. The others can't do
-                    this, so it's not a like-for-like comparison: it shows
-                    what live updating adds on top.
+                    in the window, as the app would. Each review is
+                    predicted only from earlier days, since an interval is
+                    set on one day and used on a later one. The others
+                    can't do this, so it's not a like-for-like comparison:
+                    it shows what live updating adds on top.
   fsrs-default (live), fsrs-refit (live) -- FSRS with the same live
                     update of an overall forgetting setting, so live
                     updating can be credited separately from the model.
@@ -77,8 +79,10 @@ def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
             before = stream['row'] < n
             inside = (stream['row'] >= n) & (stream['row'] < n + window)
             z = personal.setting_inputs(stream['words'], stream['known'])
+            days = reviews['day'].to_numpy()[stream['row']]
             belief = personal.adapt(prior, z[before], stream['elapsed'][before],
-                                    stream['log_s'][before], decay, stream['recalled'][before], drift)
+                                    stream['log_s'][before], decay, stream['recalled'][before], drift,
+                                    days[before])
             suffix = f' ({label})' if label else ''
             # The prior's mean is all zeros: no personal adjustment
             predictions['population' + suffix] = personal.predict(
@@ -88,9 +92,10 @@ def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
             if not label:
                 predictions['personalized (live)'], _ = personal.online_predictions(
                     belief, z[inside], stream['elapsed'][inside], stream['log_s'][inside], decay,
-                    stream['recalled'][inside], drift)
+                    stream['recalled'][inside], drift, days[inside], ahead=True)
                 for name, w in (('fsrs-default', fsrs.DEFAULT_W), ('fsrs-refit', refit)):
-                    predictions[name + ' (live)'] = fsrs_live(w, cards, n, window, prior, drift)
+                    predictions[name + ' (live)'] = fsrs_live(w, cards, reviews['day'].to_numpy(), n, window,
+                                                              prior, drift)
             settings[label] = belief.mean.tolist()
 
         chosen = reviews.iloc[rows]
@@ -104,11 +109,11 @@ def evaluate_learner(models, learner, checkpoints=CHECKPOINTS, window=WINDOW):
     return results
 
 
-def fsrs_live(w, cards, n, window, model_prior, drift):
+def fsrs_live(w, cards, days, n, window, model_prior, drift):
     """FSRS's predictions for the window, with an overall forgetting setting
     on top that's adapted on the first n reviews and keeps updating, exactly
     as the personalized model's is. It starts centered on FSRS (mean 0)
-    with the population model's spread."""
+    with the population model's spread. days: each prepared review's day."""
     log_s = torch.log(fsrs.stability_before(torch.tensor(w, dtype=torch.float64), cards))
     scored = cards.scored
     rows = cards.row[scored].numpy()
@@ -116,11 +121,13 @@ def fsrs_live(w, cards, n, window, model_prior, drift):
     rows, log_s = rows[order], log_s[scored].numpy()[order]
     elapsed, recalled = cards.elapsed[scored].numpy()[order], cards.recalled[scored].numpy()[order]
     z = personal.setting_inputs(np.zeros((len(rows), 3)), np.zeros(len(rows)))
+    days = days[rows]
     prior = personal.prior(np.zeros(len(personal.SETTINGS)), model_prior.sd)
     before, inside = rows < n, (rows >= n) & (rows < n + window)
-    belief = personal.adapt(prior, z[before], elapsed[before], log_s[before], w[20], recalled[before], drift)
+    belief = personal.adapt(prior, z[before], elapsed[before], log_s[before], w[20], recalled[before], drift,
+                            days[before])
     p, _ = personal.online_predictions(belief, z[inside], elapsed[inside], log_s[inside], w[20],
-                                       recalled[inside], drift)
+                                       recalled[inside], drift, days[inside], ahead=True)
     return p
 
 
